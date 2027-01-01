@@ -319,10 +319,10 @@ fun MyAppBar() {
                 }
                 DropdownMenuItem(onClick = {
                     menuExpand.value = false
-                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheat"))
+                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheatss"))
                     context.startActivity(telegram)
                 }) {
-                    Text("Telegram: @TrispyCheat")
+                    Text("Telegram: @TrispyCheats")
                 }
             }
             if (showSponsorAbout) {
@@ -338,13 +338,13 @@ fun MyAppBar() {
                             Text("Sponsors")
                             Text("No sponsors listed yet.")
                             Spacer(Modifier.height(8.dp))
-                            Text("Sponsor or contact: t.me/TrispyCheat")
+                            Text("Sponsor or contact: t.me/TrispyCheats")
                         }
                     },
                     confirmButton = {
                         TextButton(onClick = {
                             showSponsorAbout = false
-                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheat"))
+                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheatss"))
                             LocalContext.current.startActivity(telegram)
                         }) {
                             Text("Open Telegram")
