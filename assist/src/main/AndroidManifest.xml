@@ -118,6 +118,19 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">
         <meta-data android:name="metadata.master.pkg" android:value="${masterPkg}"/>
+        <activity
+            android:name=".StoreRedirectBlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tcb" />
+            </intent-filter>
+        </activity>
         <activity android:name=".MainActivity" android:exported="false" />
     </application>
 
