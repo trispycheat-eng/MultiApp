@@ -968,6 +968,12 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                     "virtualActivities=${virtualActivitySummary(virtualInfo)}; " +
                     "virtualTargetFound=${virtualTargetActivity != null}"
             )
+            if (virtualIntent == null && virtualTargetActivity != null) {
+                MoonApplication.recordDiagnostic(
+                    "Virtual launcher query returned no result for $pkg, but its exact ActivityInfo exists; " +
+                        "will launch the registered virtual component without staging APK copies."
+                )
+            }
 
             // Do not reinstall merely because the virtual launcher query is empty.
             // If ActivityInfo exists, use that exact registered virtual component.
@@ -1023,7 +1029,36 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                 val component = launchIntent.component?.flattenToShortString() ?: "implicit"
                 MoonApplication.recordDiagnostic("Starting $pkg in space $userSpace via $component")
 
-                val startRet = HackApi.startActivity(launchIntent, userSpace)
+                var startRet = HackApi.startActivity(launchIntent, userSpace)
+                if (startRet == -92 && virtualTargetActivity != null) {
+                    // A registered component can still fail if its virtual package
+                    // runtime metadata is stale. Refresh from Android's installed
+                    // package record once, without creating another staging copy.
+                    val refreshResult = try {
+                        repairVirtualPackageFromHost(appContext, pkg, userSpace)
+                    } catch (refreshError: Throwable) {
+                        MoonApplication.recordDiagnostic("Post -92 host refresh failed for $pkg: $refreshError")
+                        -100
+                    }
+                    MoonApplication.recordDiagnostic("Post -92 direct host refresh returned $refreshResult for $pkg")
+                    if (refreshResult == INSTALL_SUCCEEDED || refreshResult == INSTALL_FAILED_ALREADY_EXISTS) {
+                        val refreshedActivity = try {
+                            targetComponent?.let { HackApi.getActivityInfo(it, 0, userSpace) }
+                        } catch (refreshError: Throwable) {
+                            MoonApplication.recordDiagnostic("ActivityInfo lookup after -92 refresh failed for $pkg: $refreshError")
+                            null
+                        } ?: virtualTargetActivity
+                        val refreshedComponent = android.content.ComponentName(
+                            refreshedActivity.packageName, refreshedActivity.name
+                        )
+                        val refreshedIntent = Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setComponent(refreshedComponent)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        MoonApplication.recordDiagnostic("Retrying $pkg after virtual package refresh via ${refreshedComponent.flattenToShortString()}")
+                        startRet = HackApi.startActivity(refreshedIntent, userSpace)
+                    }
+                }
                 if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
                     MoonApplication.recordDiagnostic("Engine accepted launch request for $pkg: result=$startRet")
                     Thread {
@@ -1051,7 +1086,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                         "unavailable (${e.message})"
                     }
                     val message = "Virtual launch failed: package=$pkg space=$userSpace result=$startRet " +
-                        "engineResult=$startRet; hostComponent=${hostIntent?.component}; " +
+                        "hostComponent=${hostIntent?.component}; " +
                         "virtualActivities=${virtualActivitySummary(virtualInfo)}; runtime=$runtime"
                     Log.e(TAG, message)
                     MoonApplication.recordDiagnostic(message)
