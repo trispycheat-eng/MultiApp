@@ -20,11 +20,30 @@ public class MoonApplication extends HackApplication {
     @Override
     public void onCreate() {
         super.onCreate();
+        installCrashLogger();
         monitorApplicationEvent();
     }
 
     public static MoonApplication INSTANCE() {
         return sInstance;
+    }
+
+    private void installCrashLogger() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                java.io.File file = new java.io.File(getFilesDir(), "multapp-crash.log");
+                java.io.FileWriter writer = new java.io.FileWriter(file, true);
+                writer.append("\n===== CRASH " + new java.util.Date() + " =====\n");
+                writer.append("Thread: " + thread.getName() + "\n");
+                java.io.StringWriter trace = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(trace));
+                writer.append(trace.toString());
+                writer.append("\n");
+                writer.close();
+            } catch (Throwable ignored) { }
+            if (previous != null) previous.uncaughtException(thread, error);
+        });
     }
 
     private void monitorApplicationEvent() {
