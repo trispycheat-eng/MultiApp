@@ -18,7 +18,7 @@ android {
     buildTypes {
         release {
             aaptOptions {
-                ignoreAssetsPattern 'com.waxmoon.ma.gp.apk:!moon.jar'
+                ignoreAssetsPattern 'com.waxmoon.ma.gp.apk'
             }
             signingConfig signingConfigs.debug
             signingConfig.initWith(buildTypes.debug.signingConfig)
