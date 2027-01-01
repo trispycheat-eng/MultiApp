@@ -14,8 +14,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // This activity is an internal helper handshake only. Never redirect to
-        // the upstream WaxMoon master app or its Play Store listing.
+        // Internal helper handshake only. Never open another app or marketplace.
         try {
             ProviderInfo info = getPackageManager().getProviderInfo(
                 new ComponentName(this, AssistProvider.class), 0);
