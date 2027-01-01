@@ -687,7 +687,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
 
         if (!installed) {
             Toast.makeText(appContext, "$pkg is not installed in Space $userSpace. Remove it and add it again.", Toast.LENGTH_LONG).show()
-            return@var
+            return@startApp
         }
 
         val launcherIntent = Intent(Intent.ACTION_MAIN)
@@ -734,7 +734,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             Toast.makeText(appContext,
                 "No launch activity found for $pkg. Re-add the app; if it still fails, this app may not be supported in MultiApp.",
                 Toast.LENGTH_LONG).show()
-            return@var
+            return@startApp
         }
 
         Log.i(TAG, "Launching $pkg in virtual space $userSpace using $launchIntent")
