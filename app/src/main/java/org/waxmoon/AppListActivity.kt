@@ -433,6 +433,7 @@ fun AppDashboard(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth().clickable(enabled = !alreadyAdded) {
                                 val result = install(app)
                                 if (result == INSTALL_SUCCEEDED || result == INSTALL_FAILED_ALREADY_EXISTS) {
+                                    if (addedApps.none { it.pkgName == app.pkgName }) addedApps.add(app)
                                     Toast.makeText(context, if (result == INSTALL_SUCCEEDED) "Added to MultiApp" else "Already added", Toast.LENGTH_SHORT).show()
                                     refreshKey++
                                 } else {
