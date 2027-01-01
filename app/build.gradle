@@ -54,7 +54,7 @@ android {
     }
     aaptOptions {
         // Do not package the legacy WaxMoon Google Play redirect shim.
-        ignoreAssetsPattern 'com.waxmoon.ma.gp.apk:!moon.jar'
+        ignoreAssetsPattern 'com.waxmoon.ma.gp.apk'
     }
 
     packagingOptions {
