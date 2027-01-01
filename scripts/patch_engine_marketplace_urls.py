@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch the legacy marketplace URI and route its explicit package to a silent local shim."""
+"""Patch legacy marketplace redirects to the host app's own silent activity."""
 from __future__ import annotations
 import os
 import re
@@ -15,10 +15,10 @@ REDIRECT_PREFIXES = (
     b"market://details?id=",
 )
 LEGACY_STORE_PACKAGE = b"com.android.vending"
-REDIRECT_SHIM_PACKAGE = b"org.waxmoon.github3"
+HOST_APP_PACKAGE = b"org.waxmoon.github64"
 EXPECTED_ABIS = {"arm64-v8a", "armeabi-v7a"}
 
-if len(LEGACY_STORE_PACKAGE) != len(REDIRECT_SHIM_PACKAGE):
+if len(LEGACY_STORE_PACKAGE) != len(HOST_APP_PACKAGE):
     raise RuntimeError("Redirect shim package must keep the native package-string width")
 
 
@@ -37,7 +37,7 @@ def patch_native_library(name: str, payload: bytes) -> tuple[bytes, int, int]:
     # NUL-terminated package-list entry, not the separate licensing-service class
     # string that begins with the same prefix.
     old_target = LEGACY_STORE_PACKAGE + b"\0"
-    new_target = REDIRECT_SHIM_PACKAGE + b"\0"
+    new_target = HOST_APP_PACKAGE + b"\0"
     target_count = payload.count(old_target)
     if target_count != 1:
         raise RuntimeError(
@@ -50,7 +50,7 @@ def patch_native_library(name: str, payload: bytes) -> tuple[bytes, int, int]:
     if old_target in payload:
         raise RuntimeError(f"{name}: Play Store package target remains after patch")
     if new_target not in payload:
-        raise RuntimeError(f"{name}: redirect shim package target missing after patch")
+        raise RuntimeError(f"{name}: host app package target missing after patch")
     return payload, url_count, target_count
 
 
@@ -98,7 +98,7 @@ def main() -> None:
                     raise RuntimeError(f"Verification failed for {abi}: old URL remains")
                 if LEGACY_STORE_PACKAGE + b"\0" in data:
                     raise RuntimeError(f"Verification failed for {abi}: Play Store package target remains")
-                if REDIRECT_SHIM_PACKAGE + b"\0" not in data:
+                if HOST_APP_PACKAGE + b"\0" not in data:
                     raise RuntimeError(f"Verification failed for {abi}: redirect shim target missing")
 
         os.replace(temp_name, ENGINE)
