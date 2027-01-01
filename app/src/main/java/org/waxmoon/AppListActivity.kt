@@ -230,40 +230,57 @@ fun LoginScreen(onLogin: (String, String) -> Unit) {
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            elevation = 8.dp,
-            backgroundColor = Color.White.copy(alpha = 0.94f)
+            elevation = 10.dp,
+            backgroundColor = Color(0xFFFFFFFF),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
         ) {
-            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("TrispyCheats", style = MaterialTheme.typography.h5, fontWeight = FontWeight.Bold)
-                Text("Login to MultiApp", color = Color.Gray)
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("TrispyCheats", style = MaterialTheme.typography.h5, fontWeight = FontWeight.Bold, color = Color(0xFF171717))
+                Text("Sign in to continue", color = Color(0xFF555555))
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it; error = false },
-                    label = { Text("Username") },
+                    label = { Text("Username", color = Color(0xFF444444)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                        textColor = Color(0xFF171717),
+                        cursorColor = Color(0xFF2457C5),
+                        focusedBorderColor = Color(0xFF2457C5),
+                        unfocusedBorderColor = Color(0xFF777777),
+                        focusedLabelColor = Color(0xFF2457C5),
+                        unfocusedLabelColor = Color(0xFF444444)
+                    )
                 )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; error = false },
-                    label = { Text("Password") },
+                    label = { Text("Password", color = Color(0xFF444444)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                        textColor = Color(0xFF171717),
+                        cursorColor = Color(0xFF2457C5),
+                        focusedBorderColor = Color(0xFF2457C5),
+                        unfocusedBorderColor = Color(0xFF777777),
+                        focusedLabelColor = Color(0xFF2457C5),
+                        unfocusedLabelColor = Color(0xFF444444)
+                    )
                 )
-                if (error) {
-                    Text("Incorrect username or password", color = Color.Red)
-                }
+                if (error) Text("Incorrect username or password", color = Color(0xFFB00020))
                 Button(
                     onClick = {
                         val valid = username == "Trispy" && password == "Trispy"
                         error = !valid
                         if (valid) onLogin(username, password)
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("LOGIN")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF202124), contentColor = Color.White)
+                ) { Text("LOGIN") }
             }
         }
     }
@@ -275,142 +292,112 @@ fun AppLayout() {
         backgroundColor = Color.Transparent,
         topBar = { MyAppBar() },
         content = { innerPadding ->
-            BodyContent(Modifier.padding(innerPadding))
+            AppDashboard(Modifier.padding(innerPadding))
             AssistInstallDialog()
         }
     )
 }
 
 @Composable
-fun MyAppBar() {
+fun AppDashboard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var userId by rememberSaveable { mutableStateOf(userSpace) }
-    var menuExpand = remember { mutableStateOf(false) }
-    var menus = listOf(stringResource(R.string.menu_enable_gp), stringResource(R.string.menu_open_gp))
-    TopAppBar(
-        title = { Text(stringResource(R.string.app_list)) },
-        actions = {
-            IconButton(
-                onClick = {
-                    if (userId > 0) {
-                        userId = --userSpace
-                    }
-                }
-            ) {
-                Icon(Icons.Filled.ArrowLeft, contentDescription = null)
-            }
-            Text(text = stringResource(R.string.text_space) + userId, Modifier.padding(3.dp))
-            IconButton(
-                onClick = {
-                    userId = ++userSpace
-                }
-            ) {
-                Icon(Icons.Filled.ArrowRight, contentDescription = null)
-            }
-
-            IconButton(onClick = {
-                menuExpand.value = true
-            }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Open Options"
-                )
-            }
-
-            var showSponsorAbout by remember { mutableStateOf(false) }
-            DropdownMenu(expanded = menuExpand.value, onDismissRequest = { menuExpand.value = false }) {
-                menus.forEachIndexed { index, s ->
-                    DropdownMenuItem(onClick = {
-                        menuExpand.value = false
-                        clickMenu(index)
-                    }) {
-                        Text(text = s)
-                    }
-                }
-                Divider()
-                DropdownMenuItem(onClick = {
-                    menuExpand.value = false
-                    showSponsorAbout = true
-                }) {
-                    Text("Sponsors / About TrispyCheats")
-                }
-                DropdownMenuItem(onClick = {
-                    menuExpand.value = false
-                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats"))
-                    context.startActivity(telegram)
-                }) {
-                    Text("Telegram: @TrispyCheats")
-                }
-            }
-            if (showSponsorAbout) {
-                AlertDialog(
-                    onDismissRequest = { showSponsorAbout = false },
-                    title = { Text("Sponsors & About") },
-                    text = {
-                        Column {
-                            Text("TrispyCheats")
-                            Spacer(Modifier.height(8.dp))
-                            Text("This project is independently maintained by TrispyCheats.")
-                            Spacer(Modifier.height(8.dp))
-                            Text("Sponsors")
-                            Text("No sponsors listed yet.")
-                            Spacer(Modifier.height(8.dp))
-                            Text("Sponsor or contact: t.me/TrispyCheats")
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            showSponsorAbout = false
-                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats"))
-                            context.startActivity(telegram)
-                        }) {
-                            Text("Open Telegram")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showSponsorAbout = false }) {
-                            Text("Close")
-                        }
-                    }
-                )
+    val apps = remember { mutableStateListOf<ApkInfo>() }
+    var showAddApps by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        apps.clear()
+        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val infos = context.packageManager.queryIntentActivities(launchIntent, 0)
+        infos.forEach { resolve ->
+            val pkg = resolve.activityInfo.applicationInfo.packageName
+            if (pkg != context.packageName) {
+                try {
+                    val info = ApkInfo(resolve.activityInfo.applicationInfo.sourceDir, true)
+                    info.init(context, pkg)
+                    if (info.valid() && apps.none { it.pkgName == info.pkgName }) apps.add(info)
+                } catch (_: Exception) { }
             }
         }
-    )
+    }
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Button(
+            onClick = { showAddApps = true },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF202124), contentColor = Color.White),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("ADD APPS", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Your Apps", style = MaterialTheme.typography.h6, color = Color(0xFF202124), fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        if (apps.isEmpty()) {
+            Text("No supported apps found. Tap ADD APPS to refresh.", color = Color.DarkGray, modifier = Modifier.padding(12.dp))
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items((apps.size + 2) / 3) { rowIndex ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (columnIndex in 0..2) {
+                            val index = rowIndex * 3 + columnIndex
+                            if (index < apps.size) {
+                                val app = apps[index]
+                                Card(
+                                    modifier = Modifier.weight(1f).padding(vertical = 5.dp).clickable { startApp(app) },
+                                    elevation = 3.dp,
+                                    backgroundColor = Color.White.copy(alpha = 0.94f),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 5.dp),
+                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                                    ) {
+                                        Image(bitmap = app.bitmap, contentDescription = app.label, modifier = Modifier.size(48.dp))
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(app.label, color = Color(0xFF202124), maxLines = 1, fontWeight = FontWeight.Medium)
+                                        Text("Open", color = Color(0xFF555555), style = MaterialTheme.typography.caption)
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (showAddApps) {
+        AlertDialog(
+            onDismissRequest = { showAddApps = false },
+            title = { Text("Add apps to MultiApp") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(apps.size) { index ->
+                        val app = apps[index]
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                install(app)
+                                showAddApps = false
+                            }.padding(vertical = 9.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Image(bitmap = app.bitmap, contentDescription = null, modifier = Modifier.size(38.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(app.label, color = Color(0xFF202124), modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.Add, contentDescription = "Add")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAddApps = false }) { Text("CLOSE") } }
+        )
+    }
 }
 
 @Composable
 fun BodyContent(modifier: Modifier = Modifier) {
-    ApkList(modifier)
-}
-
-@Composable
-fun ApkList(modifier: Modifier = Modifier) {
-    val list = remember { mutableStateListOf<ApkInfo>() }
-    val context = LocalContext.current
-    val intent = Intent()
-    intent.action = Intent.ACTION_MAIN
-    intent.addCategory(Intent.CATEGORY_LAUNCHER)
-    val pm = context.packageManager
-    val activityInfos = pm.queryIntentActivities(intent, 0)
-    for (resolveInfo in activityInfos) {
-        if (!context.packageName.equals(resolveInfo.activityInfo.packageName)) {
-            val apkInfo = ApkInfo(resolveInfo.activityInfo.applicationInfo.sourceDir, true)
-            apkInfo.init(
-                context = context,
-                pkg = resolveInfo.activityInfo.applicationInfo.packageName
-            )
-            if (apkInfo.valid()) {
-                Log.d(TAG, "ApkInfo: $apkInfo")
-                list.add(apkInfo)
-            }
-        }
-    }
-
-    LazyColumn(modifier.fillMaxSize(1.0f)) {
-        items(list.size) {index->
-            ApkItem(apkInfo = list.get(index))
-        }
-    }
+    AppDashboard(modifier)
 }
 
 @Composable
