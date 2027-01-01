@@ -299,6 +299,7 @@ fun MyAppBar() {
                 )
             }
 
+            var showSponsorAbout by remember { mutableStateOf(false) }
             DropdownMenu(expanded = menuExpand.value, onDismissRequest = { menuExpand.value = false }) {
                 menus.forEachIndexed { index, s ->
                     DropdownMenuItem(onClick = {
@@ -308,6 +309,52 @@ fun MyAppBar() {
                         Text(text = s)
                     }
                 }
+                Divider()
+                DropdownMenuItem(onClick = {
+                    menuExpand.value = false
+                    showSponsorAbout = true
+                }) {
+                    Text("Sponsors / About TrispyCheats")
+                }
+                DropdownMenuItem(onClick = {
+                    menuExpand.value = false
+                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheat"))
+                    LocalContext.current.startActivity(telegram)
+                }) {
+                    Text("Telegram: @TrispyCheat")
+                }
+            }
+            if (showSponsorAbout) {
+                AlertDialog(
+                    onDismissRequest = { showSponsorAbout = false },
+                    title = { Text("Sponsors & About") },
+                    text = {
+                        Column {
+                            Text("TrispyCheats")
+                            Spacer(Modifier.height(8.dp))
+                            Text("This project is independently maintained by TrispyCheats.")
+                            Spacer(Modifier.height(8.dp))
+                            Text("Sponsors")
+                            Text("No sponsors listed yet.")
+                            Spacer(Modifier.height(8.dp))
+                            Text("Sponsor or contact: t.me/TrispyCheat")
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showSponsorAbout = false
+                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheat"))
+                            LocalContext.current.startActivity(telegram)
+                        }) {
+                            Text("Open Telegram")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showSponsorAbout = false }) {
+                            Text("Close")
+                        }
+                    }
+                )
             }
         }
     )
