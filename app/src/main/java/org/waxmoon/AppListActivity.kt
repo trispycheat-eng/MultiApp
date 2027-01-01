@@ -83,7 +83,7 @@ const val MENU_ENABLE_GP = 0
 const val MENU_OPEN_GP = 1
 
 val TAG = AppListActivity::class.simpleName
-var userSpace: Int = 0
+var userSpace by mutableStateOf(0)
 var dialogState = mutableStateOf(Any())
 
 
@@ -334,7 +334,7 @@ fun AppDashboard(modifier: Modifier = Modifier) {
     val hostApps = remember { mutableStateListOf<ApkInfo>() }
     val addedApps = remember { mutableStateListOf<ApkInfo>() }
     var showAddApps by remember { mutableStateOf(false) }
-    var refreshKey by remember { mutableIntStateOf(0) }
+    var refreshKey by remember { mutableStateOf(0) }
 
     fun refreshApps() {
         hostApps.clear()
