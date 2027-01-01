@@ -52,6 +52,11 @@ android {
         kotlinCompilerExtensionVersion compose_version
         kotlinCompilerVersion kotlin_version
     }
+    aaptOptions {
+        // Do not package the legacy WaxMoon Google Play redirect shim.
+        ignoreAssetsPattern 'com.waxmoon.ma.gp.apk:!moon.jar'
+    }
+
     packagingOptions {
         resources {
             excludes += '/META-INF/*'
