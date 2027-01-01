@@ -9,7 +9,7 @@ android {
     defaultConfig {
         if (rootProject.ext.isMasterPkg) {
             applicationId rootProject.ext.masterPkg
-            manifestPlaceholders = [label: "TrispyCheat"]
+            manifestPlaceholders = [label: "TrispyCheats"]
         } else {
             applicationId rootProject.ext.assistPkg
             manifestPlaceholders = [label: "TrispyCheats7"]
