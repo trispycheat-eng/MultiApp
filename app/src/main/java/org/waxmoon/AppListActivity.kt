@@ -1,5 +1,7 @@
 package org.waxmoon
 
+import androidx.compose.ui.Alignment
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
