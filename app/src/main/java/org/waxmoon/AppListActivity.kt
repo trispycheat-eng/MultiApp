@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.Log
@@ -24,6 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.*
@@ -81,6 +84,7 @@ class AppListActivity : ComponentActivity() {
                         })
                     }
                 }
+                HelperUpdatePrompt()
             }
         }
     }
@@ -384,6 +388,7 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
                 DropdownMenuItem(onClick = { expanded = false; panel = "settings" }) { Text("Settings") }
                 DropdownMenuItem(onClick = { expanded = false; panel = "logs" }) { Text("Crash Logs") }
                 DropdownMenuItem(onClick = { expanded = false; panel = "about" }) { Text("About Me") }
+                DropdownMenuItem(onClick = { expanded = false; panel = "domains" }) { Text("Domain Blocker") }
                 DropdownMenuItem(onClick = { expanded = false; panel = "faq" }) { Text("FAQ") }
                 DropdownMenuItem(onClick = { expanded = false; onLogout() }) { Text("Log out") }
                 DropdownMenuItem(onClick = {
@@ -412,6 +417,9 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
             },
             confirmButton = { TextButton(onClick = { panel = "" }) { Text("DONE") } }
         )
+    }
+    if (panel == "domains") {
+        DomainBlockerDialog(onDismiss = { panel = "" })
     }
     if (panel == "about") {
         AlertDialog(
@@ -459,6 +467,182 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
 }
 
 @Composable
+fun HelperUpdatePrompt() {
+    val context = LocalContext.current
+    var required by remember { mutableStateOf(false) }
+    var installedVersion by remember { mutableStateOf(0L) }
+
+    fun readInstalledVersion(): Long {
+        return try {
+            context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    val installer = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        installedVersion = readInstalledVersion()
+        required = installedVersion < 1018L && installedVersion > 0L
+        if (!required) {
+            Toast.makeText(context, "Virtual helper is up to date", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Helper update did not finish. Please retry.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        installedVersion = readInstalledVersion()
+        // Always check at app launch, not only after entering the app dashboard.
+        required = installedVersion in 1L..1017L
+        MoonApplication.recordDiagnostic("Helper package version check: package=${BuildConfig.ASSIST_PACKAGE}, installedVersion=$installedVersion, required=$required, targetVersion=1018")
+    }
+
+    if (required) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Virtual helper update required") },
+            text = {
+                Text("The installed helper is version $installedVersion. Update to version 1.0.18 to remove the legacy WaxMoon launcher redirect.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        val file = File(context.externalCacheDir, "assist.apk")
+                        if (file.exists()) file.delete()
+                        FileUtils.extractAsset(context, "assist.apk", file)
+                        val authority = context.packageName + ":" + MoonProvider::class.qualifiedName
+                        val uri = FileProvider.getUriForFile(context, authority, file)
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        installer.launch(installIntent)
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Could not start helper update", error)
+                        Toast.makeText(context, "Helper update failed: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("UPDATE HELPER") }
+            }
+        )
+    }
+}
+
+@Composable
+fun DomainBlockerDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(DomainBlockVpnService.PREFS, Context.MODE_PRIVATE) }
+    var blocklist by remember {
+        mutableStateOf(prefs.getString(DomainBlockVpnService.PREF_BLOCKLIST, DomainBlockVpnService.DEFAULT_BLOCKLIST)
+            ?: DomainBlockVpnService.DEFAULT_BLOCKLIST)
+    }
+    var allowlist by remember {
+        mutableStateOf(prefs.getString(DomainBlockVpnService.PREF_ALLOWLIST, "") ?: "")
+    }
+    var enabled by remember { mutableStateOf(prefs.getBoolean(DomainBlockVpnService.PREF_ENABLED, false)) }
+
+    fun saveRules() {
+        prefs.edit()
+            .putString(DomainBlockVpnService.PREF_BLOCKLIST, blocklist)
+            .putString(DomainBlockVpnService.PREF_ALLOWLIST, allowlist)
+            .apply()
+        Toast.makeText(context, "Domain rules saved", Toast.LENGTH_SHORT).show()
+    }
+
+    fun startVpnNow() {
+        val intent = Intent(context, DomainBlockVpnService::class.java).setAction(DomainBlockVpnService.ACTION_START)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
+            else context.startService(intent)
+            enabled = true
+        } catch (error: Exception) {
+            enabled = false
+            Toast.makeText(context, "Could not start DNS blocker: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            startVpnNow()
+        } else {
+            enabled = false
+            Toast.makeText(context, "VPN permission was not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestEnable() {
+        saveRules()
+        val permissionIntent = VpnService.prepare(context)
+        if (permissionIntent == null) startVpnNow()
+        else permissionLauncher.launch(permissionIntent)
+    }
+
+    fun stopVpn() {
+        val intent = Intent(context, DomainBlockVpnService::class.java).setAction(DomainBlockVpnService.ACTION_STOP)
+        context.startService(intent)
+        prefs.edit().putBoolean(DomainBlockVpnService.PREF_ENABLED, false).apply()
+        enabled = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Domain Blocker") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    if (enabled) "DNS filtering is enabled" else "DNS filtering is disabled",
+                    color = if (enabled) Color(0xFF16803C) else Color.DarkGray,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("Blocked domains (one per line; hosts-file lines are also accepted)")
+                OutlinedTextField(
+                    value = blocklist,
+                    onValueChange = { blocklist = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                    maxLines = 7
+                )
+                Text("Allowed domains (these take priority over the blocklist)")
+                OutlinedTextField(
+                    value = allowlist,
+                    onValueChange = { allowlist = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5
+                )
+                Text(
+                    "This filters IPv4 DNS lookups through a local VPN. Apps using encrypted DNS or hard-coded IP addresses may bypass it. Android allows one active VPN at a time.",
+                    style = MaterialTheme.typography.caption,
+                    color = Color.DarkGray
+                )
+                Button(
+                    onClick = { if (enabled) stopVpn() else requestEnable() },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        backgroundColor = if (enabled) Color(0xFF8B1E1E) else Color(0xFF202124),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(if (enabled) "DISABLE BLOCKER" else "ENABLE DNS BLOCKER")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { saveRules(); onDismiss() }) { Text("SAVE") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("CLOSE") }
+        }
+    )
+}
+
+@Composable
 fun AppDashboard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val hostApps = remember { mutableStateListOf<ApkInfo>() }
@@ -467,35 +651,6 @@ fun AppDashboard(modifier: Modifier = Modifier) {
     var showHelperUpgrade by remember { mutableStateOf(false) }
     var helperUpgradeChecked by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableStateOf(0) }
-
-    val helperUpgradeLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        val installedVersion = try {
-            context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
-        } catch (_: Exception) {
-            0L
-        }
-        if (installedVersion >= 1017L) {
-            Toast.makeText(context, "Virtual helper updated", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Helper update was not completed", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (!helperUpgradeChecked) {
-            helperUpgradeChecked = true
-            val installedVersion = try {
-                context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
-            } catch (_: Exception) {
-                0L
-            }
-            if (installedVersion in 1L..1016L) {
-                showHelperUpgrade = true
-            }
-        }
-    }
 
     fun refreshApps() {
         hostApps.clear()
@@ -579,39 +734,6 @@ fun AppDashboard(modifier: Modifier = Modifier) {
                 }
             }
         }
-    }
-
-    if (showHelperUpgrade) {
-        AlertDialog(
-            onDismissRequest = { showHelperUpgrade = false },
-            title = { Text("Virtual helper update required") },
-            text = {
-                Text("An older helper is installed. Update it to remove its legacy launcher redirect and keep the virtual components in sync.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showHelperUpgrade = false
-                    try {
-                        val file = File(context.externalCacheDir, "assist.apk")
-                        if (file.exists()) file.delete()
-                        FileUtils.extractAsset(context, "assist.apk", file)
-                        val authority = context.packageName + ":" + MoonProvider::class.qualifiedName
-                        val uri = FileProvider.getUriForFile(context, authority, file)
-                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        helperUpgradeLauncher.launch(installIntent)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Could not open helper installer", e)
-                        Toast.makeText(context, "Could not start helper update: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }) { Text("UPDATE HELPER") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showHelperUpgrade = false }) { Text("LATER") }
-            }
-        )
     }
 
     if (showAddApps) {
@@ -765,58 +887,26 @@ private fun repairVirtualPackageFromHost(context: Context, packageName: String, 
         packageName,
         android.content.pm.PackageManager.GET_ACTIVITIES
     )
-    val appInfo = hostInfo.applicationInfo
-    val sourcePaths = linkedSetOf<String>()
-    appInfo.sourceDir?.takeIf { it.isNotBlank() }?.let { sourcePaths.add(it) }
-    appInfo.splitSourceDirs?.filter { it.isNotBlank() }?.forEach { sourcePaths.add(it) }
-
-    if (sourcePaths.isEmpty()) {
-        MoonApplication.recordDiagnostic("Repair skipped for $packageName: host APK paths are empty")
-        return -98
-    }
-
-    val sources = sourcePaths.map { File(it) }
-    val missing = sources.filter { !it.isFile || it.length() <= 0L }
-    if (missing.isNotEmpty()) {
-        MoonApplication.recordDiagnostic("Repair failed for $packageName: missing APK files: ${missing.joinToString()}")
-        return -99
-    }
-
-    val totalBytes = sources.sumOf { it.length() }
-    val repairRoot = File(context.filesDir, "virtual-apk-repair")
-    if (repairRoot.usableSpace < totalBytes + 32L * 1024L * 1024L) {
-        MoonApplication.recordDiagnostic("Repair skipped for $packageName: not enough free internal storage; need $totalBytes bytes")
-        return -97
-    }
-
-    val packageDir = File(repairRoot, packageName)
-    if (packageDir.exists() && !packageDir.deleteRecursively()) {
-        MoonApplication.recordDiagnostic("Repair failed for $packageName: could not clear old staging files")
-        return -96
-    }
-    if (!packageDir.mkdirs() && !packageDir.isDirectory) {
-        MoonApplication.recordDiagnostic("Repair failed for $packageName: could not create staging directory")
-        return -95
-    }
-
-    sources.forEach { source ->
-        source.copyTo(File(packageDir, source.name), overwrite = true)
-    }
+    val sourceFiles = linkedSetOf<String>()
+    hostInfo.applicationInfo.sourceDir?.let { sourceFiles.add(it) }
+    hostInfo.applicationInfo.splitSourceDirs?.forEach { sourceFiles.add(it) }
+    val apkBytes = sourceFiles.map { File(it) }.filter { it.isFile }.sumOf { it.length() }
+    val availableBytes = context.filesDir.usableSpace
 
     MoonApplication.recordDiagnostic(
-        "Repairing $packageName in space $spaceId from ${sources.size} APK file(s), " +
-            "hostActivities=${hostInfo.activities?.joinToString { it.name } ?: "none"}, " +
-            "splitNames=${hostInfo.splitNames?.joinToString() ?: "none"}"
+        "Repairing $packageName in space $spaceId directly from host PackageManager; " +
+            "hostApkCount=${sourceFiles.size}; hostApkBytes=$apkBytes; " +
+            "appPrivateFreeBytes=$availableBytes; stagingCopy=disabled"
     )
 
-    val installResult = try {
-        HackApi.installApkFiles(packageDir.absolutePath, spaceId, true)
-    } finally {
-        // The engine has finished consuming the APK directory when the synchronous
-        // installer returns; remove the duplicate files to avoid filling app storage.
-        packageDir.deleteRecursively()
-    }
-    return installResult
+    // The engine already exposes a host-package installer. Force a refresh through
+    // that API rather than making an extra 440 MB+ copy of every split APK.
+    val result = HackApi.installPackageFromHost(packageName, spaceId, true)
+    MoonApplication.recordDiagnostic(
+        "Direct host reinstall returned $result for $packageName; " +
+            "remainingAppPrivateFreeBytes=${context.filesDir.usableSpace}"
+    )
+    return result
 }
 
 private fun virtualActivitySummary(packageInfo: PackageInfo?): String {
@@ -916,12 +1006,15 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
 
             // Prefer the virtual package manager's resolved activity. Use the host
             // activity only as an explicit component fallback inside the engine.
-            val launchIntent = virtualIntent ?: hostIntent?.let { original ->
-                Intent(original).apply {
-                    component = original.component
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                }
+            val virtualComponent = virtualTargetActivity?.let { activity ->
+                android.content.ComponentName(activity.packageName, activity.name)
             }
+            val launchIntent = virtualIntent
+                ?: virtualComponent?.let { component ->
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(component)
+                }
+                ?: hostIntent?.let { original -> Intent(original) }
 
             if (launchIntent == null) {
                 val message = "No launcher activity found for $pkg after virtual package repair"
@@ -933,22 +1026,27 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                 val component = launchIntent.component?.flattenToShortString() ?: "implicit"
                 MoonApplication.recordDiagnostic("Starting $pkg in space $userSpace via $component")
 
-                var startRet = HackApi.startActivity(launchIntent, userSpace)
-                if (startRet == -92) {
-                    // Legacy package-level launch is retained as a fallback for older
-                    // engine builds when the ActivityInfo resolver reports CLASS_NOT_FOUND.
-                    val packageStart = try {
-                        HackApi.startPackage(pkg, userSpace)
-                    } catch (e: Exception) {
-                        MoonApplication.recordDiagnostic("Legacy package start threw for $pkg: $e")
-                        false
-                    }
-                    MoonApplication.recordDiagnostic("Legacy startPackage fallback for $pkg returned $packageStart")
-                    if (packageStart) startRet = START_SUCCESS
-                }
-
+                val startRet = HackApi.startActivity(launchIntent, userSpace)
                 if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
-                    MoonApplication.recordDiagnostic("Launch accepted for $pkg: result=$startRet")
+                    MoonApplication.recordDiagnostic("Engine accepted launch request for $pkg: result=$startRet")
+                    Thread {
+                        try {
+                            Thread.sleep(2500)
+                            val running = HackApi.hasAnyRunningActivity(userSpace, pkg)
+                            MoonApplication.recordDiagnostic("Post-launch activity check for $pkg in space $userSpace: running=$running")
+                            if (!running) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    Toast.makeText(
+                                        appContext,
+                                        "$pkg was accepted by the engine but no running activity was detected. See Crash Logs.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        } catch (checkError: Throwable) {
+                            MoonApplication.recordDiagnostic("Post-launch check failed for $pkg: $checkError")
+                        }
+                    }.start()
                 } else {
                     val runtime = try {
                         HackApi.getRuntimeProperties().toString()
