@@ -539,6 +539,21 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
         mutableStateOf(prefs.getString(DomainBlockVpnService.PREF_ALLOWLIST, "") ?: "")
     }
     var enabled by remember { mutableStateOf(prefs.getBoolean(DomainBlockVpnService.PREF_ENABLED, false)) }
+    var blockedCount by remember {
+        mutableStateOf(prefs.getInt(DomainBlockVpnService.PREF_BLOCKED_COUNT, 0))
+    }
+    var lastBlocked by remember {
+        mutableStateOf(prefs.getString(DomainBlockVpnService.PREF_LAST_BLOCKED, "") ?: "")
+    }
+
+    LaunchedEffect(enabled) {
+        while (enabled) {
+            enabled = prefs.getBoolean(DomainBlockVpnService.PREF_ENABLED, false)
+            blockedCount = prefs.getInt(DomainBlockVpnService.PREF_BLOCKED_COUNT, 0)
+            lastBlocked = prefs.getString(DomainBlockVpnService.PREF_LAST_BLOCKED, "") ?: ""
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
 
     fun saveRules() {
         prefs.edit()
@@ -598,7 +613,20 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
                     color = if (enabled) Color(0xFF16803C) else Color.DarkGray,
                     fontWeight = FontWeight.Bold
                 )
-                Text("Blocked domains (one per line; hosts-file lines are also accepted)")
+                Text("Blocked DNS requests: $blockedCount", fontWeight = FontWeight.SemiBold)
+                Text("Last blocked domain: ${if (lastBlocked.isBlank()) "None yet" else lastBlocked}",
+                    style = MaterialTheme.typography.caption, color = Color.DarkGray)
+                TextButton(
+                    onClick = {
+                        prefs.edit()
+                            .putInt(DomainBlockVpnService.PREF_BLOCKED_COUNT, 0)
+                            .remove(DomainBlockVpnService.PREF_LAST_BLOCKED)
+                            .apply()
+                        blockedCount = 0
+                        lastBlocked = ""
+                    }
+                ) { Text("RESET BLOCK STATS") }
+                Text("Blocked domains (one per line; wildcard subdomains and hosts-file lines are supported)")
                 OutlinedTextField(
                     value = blocklist,
                     onValueChange = { blocklist = it },
@@ -613,7 +641,7 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
                     maxLines = 5
                 )
                 Text(
-                    "This filters IPv4 DNS lookups through a local VPN. Apps using encrypted DNS or hard-coded IP addresses may bypass it. Android allows one active VPN at a time.",
+                    "This local VPN filters IPv4 UDP DNS and captures common hard-coded public DNS resolver IPs. Other IPv6 resolvers, other DoH providers, and direct IP connections may bypass it. Android allows one active VPN at a time.",
                     style = MaterialTheme.typography.caption,
                     color = Color.DarkGray
                 )
