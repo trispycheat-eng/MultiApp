@@ -449,16 +449,35 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
             try { if (logFile.exists()) logFile.readText().takeLast(12000) else "No crash logs recorded yet." }
             catch (e: Exception) { "Could not read crash log: ${e.message}" }
         }
+        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { panel = "" },
             title = { Text("Crash Logs") },
-            text = { Text(logText, style = MaterialTheme.typography.caption) },
+            text = {
+                Text(
+                    logText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.caption
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    try { if (logFile.exists()) logFile.writeText("") } catch (_: Exception) { }
-                    panel = ""
-                }) { Text("CLEAR") }
-                TextButton(onClick = { panel = "" }) { Text("CLOSE") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = {
+                        clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(logText))
+                        Toast.makeText(context, "Crash logs copied", Toast.LENGTH_SHORT).show()
+                    }) { Text("COPY") }
+                    TextButton(onClick = {
+                        try { if (logFile.exists()) logFile.writeText("") } catch (_: Exception) { }
+                        panel = ""
+                    }) { Text("CLEAR") }
+                    TextButton(onClick = { panel = "" }) { Text("CLOSE") }
+                }
             }
         )
     }
