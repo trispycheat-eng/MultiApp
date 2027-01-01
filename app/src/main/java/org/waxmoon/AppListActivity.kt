@@ -61,6 +61,8 @@ class AppListActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val composeRoot = androidx.compose.ui.platform.LocalView.current
+            SideEffect { composeRoot.isHapticFeedbackEnabled = false }
             GithubMultiAppTheme {
                 var loading by rememberSaveable { mutableStateOf(true) }
                 val loginPrefs = remember { getSharedPreferences("multapp_auth", Context.MODE_PRIVATE) }
@@ -1048,7 +1050,7 @@ var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
         MoonApplication.recordDiagnostic("Launch request: package=$pkg space=$launchSpace virtualInstalled=$installed")
 
         if (!installed) {
-            Toast.makeText(appContext, "$pkg is not installed in Space $launchSpace. Add it again.", Toast.LENGTH_LONG).show()
+            MoonApplication.recordDiagnostic("Launch skipped: $pkg is not installed in Space $launchSpace")
         } else {
             val hostIntent = try {
                 appContext.packageManager.getLaunchIntentForPackage(pkg)
@@ -1145,7 +1147,7 @@ var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
                 val message = "No virtual launcher activity could be resolved for $pkg"
                 Log.e(TAG, message)
                 MoonApplication.recordDiagnostic(message)
-                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+                // Keep launch failures in Crash Logs instead of repeating popup feedback.
             } else {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 val component = launchIntent.component?.flattenToShortString() ?: "implicit"
@@ -1204,18 +1206,14 @@ var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
                         "virtualActivities=${virtualActivitySummary(virtualInfo)}; runtime=$runtime"
                     Log.e(TAG, message)
                     MoonApplication.recordDiagnostic(message)
-                    Toast.makeText(
-                        appContext,
-                        "Virtual engine launch failed ($startRet). Check Crash Logs for details.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    // Launch errors are recorded above; do not spam toast or haptic feedback.
                 }
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
         MoonApplication.recordDiagnostic("Launch exception for ${apkInfo.pkgName} in space $userSpace: $e")
-        Toast.makeText(appContext, "Open failed: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        // The exception is preserved in Crash Logs; no repeated popup feedback.
     }
 }
 
