@@ -16,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -463,7 +464,38 @@ fun AppDashboard(modifier: Modifier = Modifier) {
     val hostApps = remember { mutableStateListOf<ApkInfo>() }
     val addedApps = remember { mutableStateListOf<ApkInfo>() }
     var showAddApps by remember { mutableStateOf(false) }
+    var showHelperUpgrade by remember { mutableStateOf(false) }
+    var helperUpgradeChecked by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableStateOf(0) }
+
+    val helperUpgradeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val installedVersion = try {
+            context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
+        } catch (_: Exception) {
+            0L
+        }
+        if (installedVersion >= 1017L) {
+            Toast.makeText(context, "Virtual helper updated", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Helper update was not completed", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!helperUpgradeChecked) {
+            helperUpgradeChecked = true
+            val installedVersion = try {
+                context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
+            } catch (_: Exception) {
+                0L
+            }
+            if (installedVersion in 1L..1016L) {
+                showHelperUpgrade = true
+            }
+        }
+    }
 
     fun refreshApps() {
         hostApps.clear()
@@ -547,6 +579,39 @@ fun AppDashboard(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+
+    if (showHelperUpgrade) {
+        AlertDialog(
+            onDismissRequest = { showHelperUpgrade = false },
+            title = { Text("Virtual helper update required") },
+            text = {
+                Text("An older helper is installed. Update it to remove its legacy launcher redirect and keep the virtual components in sync.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showHelperUpgrade = false
+                    try {
+                        val file = File(context.externalCacheDir, "assist.apk")
+                        if (file.exists()) file.delete()
+                        FileUtils.extractAsset(context, "assist.apk", file)
+                        val authority = context.packageName + ":" + MoonProvider::class.qualifiedName
+                        val uri = FileProvider.getUriForFile(context, authority, file)
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        helperUpgradeLauncher.launch(installIntent)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Could not open helper installer", e)
+                        Toast.makeText(context, "Could not start helper update: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("UPDATE HELPER") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHelperUpgrade = false }) { Text("LATER") }
+            }
+        )
     }
 
     if (showAddApps) {
