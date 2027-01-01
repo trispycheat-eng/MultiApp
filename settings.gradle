@@ -10,3 +10,5 @@ rootProject.name = "GithubMultiApp"
 include ':app'
 include ':opensdk'
 include ':assist'
+include ':opensdkAssist'
+project(':opensdkAssist').projectDir = file('opensdk-assist')
