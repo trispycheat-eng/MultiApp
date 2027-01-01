@@ -548,7 +548,6 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
 
     LaunchedEffect(enabled) {
         while (enabled) {
-            enabled = prefs.getBoolean(DomainBlockVpnService.PREF_ENABLED, false)
             blockedCount = prefs.getInt(DomainBlockVpnService.PREF_BLOCKED_COUNT, 0)
             lastBlocked = prefs.getString(DomainBlockVpnService.PREF_LAST_BLOCKED, "") ?: ""
             kotlinx.coroutines.delay(1000L)
