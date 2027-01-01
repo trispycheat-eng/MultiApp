@@ -182,40 +182,39 @@ fun AnimatedWhiteWavesBackground() {
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            animation = tween(durationMillis = 7000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         )
     )
     Canvas(modifier = Modifier.fillMaxSize()) {
-        drawRect(Color(0xFFFDFDFD))
-        val width = size.width
-        val height = size.height
-        for (index in 0..3) {
-            val baseY = height * (0.22f + index * 0.19f)
-            val amplitude = height * (0.018f + index * 0.004f)
-            val shift = phase * width + index * width * 0.27f
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(0f, baseY)
-                var x = -width
-                while (x <= width * 2f) {
-                    val local = x + shift
-                    val y = baseY + kotlin.math.sin((local / width) * (Math.PI * 2.0)).toFloat() * amplitude
-                    quadraticBezierTo(x + width * 0.25f, y - amplitude, x + width * 0.5f, y)
-                    x += width * 0.5f
-                }
-                lineTo(size.width, size.height)
-                lineTo(0f, size.height)
-                close()
+        drawRect(Color(0xFFF8FAFF))
+        val w = size.width
+        val h = size.height
+        for (band in 0..5) {
+            val path = androidx.compose.ui.graphics.Path()
+            val center = h * (0.13f + band * 0.145f)
+            val amplitude = h * (0.022f + (band % 3) * 0.006f)
+            val speedOffset = phase * w * (if (band % 2 == 0) 1f else -1f)
+            for (step in 0..80) {
+                val x = w * step / 80f
+                val angle = ((x + speedOffset + band * 95f) / w * Math.PI * 2.0)
+                val y = center + kotlin.math.sin(angle).toFloat() * amplitude
+                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             drawPath(
                 path = path,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFFEAF2FF).copy(alpha = 0.18f + index * 0.025f), Color.White.copy(alpha = 0.03f)),
-                    startY = baseY - amplitude * 2f,
-                    endY = baseY + height * 0.35f
-                )
+                color = if (band % 2 == 0) Color(0xFFB9C9E2).copy(alpha = 0.52f) else Color(0xFFD5DEEC).copy(alpha = 0.72f),
+                style = Stroke(width = if (band % 2 == 0) 3.2f else 2.0f)
             )
         }
+        val softPath = androidx.compose.ui.graphics.Path()
+        val baseline = h * 0.83f
+        for (step in 0..80) {
+            val x = w * step / 80f
+            val y = baseline + kotlin.math.sin(((x - phase * w) / w * Math.PI * 2.0)).toFloat() * h * 0.035f
+            if (step == 0) softPath.moveTo(x, y) else softPath.lineTo(x, y)
+        }
+        drawPath(softPath, color = Color(0xFFCBD7E8).copy(alpha = 0.65f), style = Stroke(width = 4f))
     }
 }
 
