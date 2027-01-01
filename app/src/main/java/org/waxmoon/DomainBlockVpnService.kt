@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.IDN
 import java.util.Locale
 
 /**
@@ -29,6 +30,8 @@ class DomainBlockVpnService : VpnService() {
         const val PREF_ENABLED = "enabled"
         const val PREF_BLOCKLIST = "blocklist"
         const val PREF_ALLOWLIST = "allowlist"
+        const val PREF_BLOCKED_COUNT = "blocked_count"
+        const val PREF_LAST_BLOCKED = "last_blocked"
         private const val TAG = "DomainBlockVpn"
         private const val CHANNEL_ID = "domain_blocker"
         private const val NOTIFICATION_ID = 7401
@@ -40,8 +43,25 @@ class DomainBlockVpnService : VpnService() {
 googlesyndication.com
 googleadservices.com
 adservice.google.com
+pagead2.googlesyndication.com
+securepubads.g.doubleclick.net
+googletagmanager.com
 adnxs.com
 app-measurement.com
+amazon-adsystem.com
+adsrvr.org
+adform.net
+criteo.com
+taboola.com
+outbrain.com
+scorecardresearch.com
+quantserve.com
+dns.google
+cloudflare-dns.com
+mozilla.cloudflare-dns.com
+doh.opendns.com
+dns.quad9.net
+dns.nextdns.io
 """
 
         fun normalizeDomains(source: String): Set<String> {
@@ -51,9 +71,19 @@ app-measurement.com
                 .mapNotNull { line ->
                     val parts = line.split(Regex("\\s+"))
                     val candidate = if (parts.size > 1 && isAddressLiteral(parts[0])) parts[1] else parts[0]
-                    candidate.removePrefix("*.").trim('.').lowercase(Locale.US)
+                    val normalized = candidate.removePrefix("*.").trim('.').lowercase(Locale.US)
+                    val ascii = try {
+                        IDN.toASCII(normalized, IDN.USE_STD3_ASCII_RULES)
+                    } catch (_: IllegalArgumentException) {
+                        return@mapNotNull null
+                    }
+                    val labels = ascii.split('.')
+                    val validLabels = labels.all { label ->
+                        label.isNotEmpty() && label.length <= 63 &&
+                            label.matches(Regex("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"))
+                    }
+                    if (ascii.length <= 253 && labels.size >= 2 && validLabels) ascii else null
                 }
-                .filter { it.contains('.') && !it.contains('/') && !it.contains(' ') }
                 .toSet()
         }
 
@@ -108,6 +138,14 @@ app-measurement.com
                 .addAddress(TUN_ADDRESS, 32)
                 .addDnsServer(DNS_ADDRESS)
                 .addRoute(DNS_ADDRESS, 32)
+                // Capture common hard-coded public DNS resolvers too. DNS replies
+                // are generated locally; protected upstream sockets bypass this VPN.
+                .addRoute("1.1.1.1", 32)
+                .addRoute("1.0.0.1", 32)
+                .addRoute("8.8.8.8", 32)
+                .addRoute("8.8.4.4", 32)
+                .addRoute("9.9.9.9", 32)
+                .addRoute("149.112.112.112", 32)
                 .establish()
 
             if (descriptor == null) {
@@ -179,7 +217,13 @@ app-measurement.com
 
         val blocked = !matchesDomain(host, allowlist) && matchesDomain(host, blocklist)
         val dnsResponse = if (blocked) {
-            Log.d(TAG, "Blocked DNS request: $host")
+            val nextCount = (prefs.getInt(PREF_BLOCKED_COUNT, 0).toLong() + 1L)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            prefs.edit()
+                .putInt(PREF_BLOCKED_COUNT, nextCount)
+                .putString(PREF_LAST_BLOCKED, host)
+                .apply()
+            Log.d(TAG, "Blocked DNS request: $host (total=$nextCount)")
             buildDnsError(dnsQuery, 3) // NXDOMAIN
         } else {
             forwardDns(dnsQuery) ?: buildDnsError(dnsQuery, 2) // SERVFAIL
