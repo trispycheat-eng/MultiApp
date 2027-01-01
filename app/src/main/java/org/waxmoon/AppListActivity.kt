@@ -57,7 +57,8 @@ class AppListActivity : ComponentActivity() {
         setContent {
             GithubMultiAppTheme {
                 var loading by rememberSaveable { mutableStateOf(true) }
-                var authenticated by rememberSaveable { mutableStateOf(false) }
+                val loginPrefs = remember { getSharedPreferences("multapp_auth", Context.MODE_PRIVATE) }
+                var authenticated by rememberSaveable { mutableStateOf(loginPrefs.getBoolean("remember_me", false)) }
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.delay(1400)
                     loading = false
@@ -66,9 +67,16 @@ class AppListActivity : ComponentActivity() {
                     AnimatedWhiteWavesBackground()
                     when {
                         loading -> StartupLoadingScreen()
-                        authenticated -> AppLayout()
-                        else -> LoginScreen(onLogin = { username, password ->
-                            authenticated = username == "Trispy" && password == "Trispy"
+                        authenticated -> AppLayout(onLogout = {
+                            loginPrefs.edit().putBoolean("remember_me", false).apply()
+                            authenticated = false
+                        })
+                        else -> LoginScreen(onLogin = { username, password, rememberMe ->
+                            val valid = username == "Trispy" && password == "Trispy"
+                            if (valid) {
+                                loginPrefs.edit().putBoolean("remember_me", rememberMe).apply()
+                            }
+                            authenticated = valid
                         })
                     }
                 }
@@ -261,10 +269,11 @@ fun StartupLoadingScreen() {
 }
 
 @Composable
-fun LoginScreen(onLogin: (String, String) -> Unit) {
+fun LoginScreen(onLogin: (String, String, Boolean) -> Unit) {
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    var rememberMe by rememberSaveable { mutableStateOf(false) }
     Box(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = androidx.compose.ui.Alignment.Center
@@ -312,12 +321,23 @@ fun LoginScreen(onLogin: (String, String) -> Unit) {
                         unfocusedLabelColor = Color(0xFF444444)
                     )
                 )
+                Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Checkbox(
+                        checked = rememberMe,
+                        onCheckedChange = { rememberMe = it },
+                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFF2457C5))
+                    )
+                    Text("Remember me", color = Color(0xFF333333))
+                }
                 if (error) Text("Incorrect username or password", color = Color(0xFFB00020))
                 Button(
                     onClick = {
                         val valid = username == "Trispy" && password == "Trispy"
                         error = !valid
-                        if (valid) onLogin(username, password)
+                        if (valid) onLogin(username, password, rememberMe)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF202124), contentColor = Color.White)
@@ -328,10 +348,10 @@ fun LoginScreen(onLogin: (String, String) -> Unit) {
 }
 
 @Composable
-fun AppLayout() {
+fun AppLayout(onLogout: () -> Unit = {}) {
     Scaffold(
         backgroundColor = Color.Transparent,
-        topBar = { MyAppBar() },
+        topBar = { MyAppBar(onLogout) },
         content = { innerPadding ->
             AppDashboard(Modifier.padding(innerPadding))
             AssistInstallDialog()
@@ -340,7 +360,7 @@ fun AppLayout() {
 }
 
 @Composable
-fun MyAppBar() {
+fun MyAppBar(onLogout: () -> Unit = {}) {
     var userId by rememberSaveable { mutableStateOf(userSpace) }
     var expanded by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf("") }
@@ -364,6 +384,7 @@ fun MyAppBar() {
                 DropdownMenuItem(onClick = { expanded = false; panel = "logs" }) { Text("Crash Logs") }
                 DropdownMenuItem(onClick = { expanded = false; panel = "about" }) { Text("About Me") }
                 DropdownMenuItem(onClick = { expanded = false; panel = "faq" }) { Text("FAQ") }
+                DropdownMenuItem(onClick = { expanded = false; onLogout() }) { Text("Log out") }
                 DropdownMenuItem(onClick = {
                     expanded = false
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats")))
