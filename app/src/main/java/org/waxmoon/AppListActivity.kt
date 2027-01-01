@@ -809,7 +809,14 @@ private fun repairVirtualPackageFromHost(context: Context, packageName: String, 
             "splitNames=${hostInfo.splitNames?.joinToString() ?: "none"}"
     )
 
-    return HackApi.installApkFiles(packageDir.absolutePath, spaceId, true)
+    val installResult = try {
+        HackApi.installApkFiles(packageDir.absolutePath, spaceId, true)
+    } finally {
+        // The engine has finished consuming the APK directory when the synchronous
+        // installer returns; remove the duplicate files to avoid filling app storage.
+        packageDir.deleteRecursively()
+    }
+    return installResult
 }
 
 private fun virtualActivitySummary(packageInfo: PackageInfo?): String {
