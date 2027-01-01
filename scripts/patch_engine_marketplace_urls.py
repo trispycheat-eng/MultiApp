@@ -30,14 +30,14 @@ def patch_native_library(name: str, payload: bytes) -> tuple[bytes, int, int]:
             raise RuntimeError(f"{name}: expected redirect marker not found: {old!r}")
         if len(REPLACEMENT) > len(old):
             raise RuntimeError("Replacement URI is longer than the original marker")
-        payload = payload.replace(old, REPLACEMENT + b"\\0" * (len(old) - len(REPLACEMENT)))
+        payload = payload.replace(old, REPLACEMENT + b"\0" * (len(old) - len(REPLACEMENT)))
         url_count += found
 
     # The native code pins its VIEW intent to com.android.vending. Replace only the
     # NUL-terminated package-list entry, not the separate licensing-service class
     # string that begins with the same prefix.
-    old_target = LEGACY_STORE_PACKAGE + b"\\0"
-    new_target = REDIRECT_SHIM_PACKAGE + b"\\0"
+    old_target = LEGACY_STORE_PACKAGE + b"\0"
+    new_target = REDIRECT_SHIM_PACKAGE + b"\0"
     target_count = payload.count(old_target)
     if target_count != 1:
         raise RuntimeError(
@@ -79,7 +79,7 @@ def main() -> None:
                         removed_signatures += 1
                         continue
                     data = source.read(info.filename)
-                    match = re.fullmatch(r"lib/([^/]+)/libmultiapp\\.so", info.filename)
+                    match = re.fullmatch(r"lib/([^/]+)/libmultiapp\.so", info.filename)
                     if match:
                         data, url_count, target_count = patch_native_library(info.filename, data)
                         patched_abis.add(match.group(1))
@@ -96,9 +96,9 @@ def main() -> None:
                 data = verify.read(f"lib/{abi}/libmultiapp.so")
                 if any(marker in data for marker in REDIRECT_PREFIXES):
                     raise RuntimeError(f"Verification failed for {abi}: old URL remains")
-                if LEGACY_STORE_PACKAGE + b"\\0" in data:
+                if LEGACY_STORE_PACKAGE + b"\0" in data:
                     raise RuntimeError(f"Verification failed for {abi}: Play Store package target remains")
-                if REDIRECT_SHIM_PACKAGE + b"\\0" not in data:
+                if REDIRECT_SHIM_PACKAGE + b"\0" not in data:
                     raise RuntimeError(f"Verification failed for {abi}: redirect shim target missing")
 
         os.replace(temp_name, ENGINE)
