@@ -331,26 +331,44 @@ fun MyAppBar() {
 @Composable
 fun AppDashboard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val apps = remember { mutableStateListOf<ApkInfo>() }
+    val hostApps = remember { mutableStateListOf<ApkInfo>() }
+    val addedApps = remember { mutableStateListOf<ApkInfo>() }
     var showAddApps by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        apps.clear()
-        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val infos = context.packageManager.queryIntentActivities(launchIntent, 0)
-        infos.forEach { resolve ->
-            val pkg = resolve.activityInfo.applicationInfo.packageName
-            if (pkg != context.packageName) {
-                try {
-                    val info = ApkInfo(resolve.activityInfo.applicationInfo.sourceDir, true)
-                    info.init(context, pkg)
-                    if (info.valid() && apps.none { it.pkgName == info.pkgName }) apps.add(info)
-                } catch (_: Exception) { }
+    var refreshKey by remember { mutableIntStateOf(0) }
+
+    fun refreshApps() {
+        hostApps.clear()
+        addedApps.clear()
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val installedInSpace = try {
+            HackApi.getInstalledPackages(0, userSpace)?.toSet() ?: emptySet()
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not read virtual-space packages", e)
+            emptySet()
+        }
+        val resolved = context.packageManager.queryIntentActivities(launcherIntent, 0)
+        val seen = HashSet<String>()
+        for (resolve in resolved) {
+            val pkg = resolve.activityInfo.packageName
+            if (pkg == context.packageName || !seen.add(pkg)) continue
+            try {
+                val info = ApkInfo(resolve.activityInfo.applicationInfo.sourceDir, true)
+                info.init(context, pkg)
+                if (info.valid()) {
+                    hostApps.add(info)
+                    if (installedInSpace.contains(pkg)) addedApps.add(info)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Skipping unsupported app $pkg", e)
             }
         }
     }
+
+    LaunchedEffect(userSpace, refreshKey) { refreshApps() }
+
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Button(
-            onClick = { showAddApps = true },
+            onClick = { refreshApps(); showAddApps = true },
             modifier = Modifier.fillMaxWidth().height(54.dp),
             colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF202124), contentColor = Color.White),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
@@ -360,36 +378,40 @@ fun AppDashboard(modifier: Modifier = Modifier) {
             Text("ADD APPS", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(14.dp))
-        Text("Your Apps", style = MaterialTheme.typography.h6, color = Color(0xFF202124), fontWeight = FontWeight.Bold)
+        Text("Apps in Space $userSpace", style = MaterialTheme.typography.h6, color = Color(0xFF202124), fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        if (apps.isEmpty()) {
-            Text("No supported apps found. Tap ADD APPS to refresh.", color = Color.DarkGray, modifier = Modifier.padding(12.dp))
+        if (addedApps.isEmpty()) {
+            Text("No apps added to this space yet. Tap ADD APPS to choose an app.", color = Color.DarkGray, modifier = Modifier.padding(12.dp))
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items((apps.size + 2) / 3) { rowIndex ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (columnIndex in 0..2) {
-                            val index = rowIndex * 3 + columnIndex
-                            if (index < apps.size) {
-                                val app = apps[index]
-                                Card(
-                                    modifier = Modifier.weight(1f).padding(vertical = 5.dp).clickable { startApp(app) },
-                                    elevation = 3.dp,
-                                    backgroundColor = Color.White.copy(alpha = 0.94f),
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 5.dp),
-                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-                                    ) {
-                                        Image(bitmap = app.bitmap, contentDescription = app.label, modifier = Modifier.size(48.dp))
-                                        Spacer(Modifier.height(7.dp))
-                                        Text(app.label, color = Color(0xFF202124), maxLines = 1, fontWeight = FontWeight.Medium)
-                                        Text("Open", color = Color(0xFF555555), style = MaterialTheme.typography.caption)
-                                    }
+                items(addedApps.size) { index ->
+                    val app = addedApps[index]
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { startApp(app) },
+                        elevation = 3.dp,
+                        backgroundColor = Color.White.copy(alpha = 0.96f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Image(bitmap = app.bitmap, contentDescription = app.label, modifier = Modifier.size(48.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, color = Color(0xFF202124), fontWeight = FontWeight.Medium)
+                                Text("Tap to open inside MultiApp", color = Color(0xFF555555), style = MaterialTheme.typography.caption)
+                            }
+                            IconButton(onClick = {
+                                val result = uninstall(app)
+                                if (result == 1) {
+                                    Toast.makeText(context, "Removed from this space", Toast.LENGTH_SHORT).show()
+                                    refreshKey++
+                                } else {
+                                    Toast.makeText(context, "Remove failed ($result)", Toast.LENGTH_LONG).show()
                                 }
-                            } else {
-                                Spacer(Modifier.weight(1f))
+                            }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Remove from space", tint = Color.DarkGray)
                             }
                         }
                     }
@@ -397,30 +419,41 @@ fun AppDashboard(modifier: Modifier = Modifier) {
             }
         }
     }
+
     if (showAddApps) {
         AlertDialog(
             onDismissRequest = { showAddApps = false },
             title = { Text("Add apps to MultiApp") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(apps.size) { index ->
-                        val app = apps[index]
+                    items(hostApps.size) { index ->
+                        val app = hostApps[index]
+                        val alreadyAdded = addedApps.any { it.pkgName == app.pkgName }
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                install(app)
-                                showAddApps = false
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = !alreadyAdded) {
+                                val result = install(app)
+                                if (result == INSTALL_SUCCEEDED || result == INSTALL_FAILED_ALREADY_EXISTS) {
+                                    Toast.makeText(context, if (result == INSTALL_SUCCEEDED) "Added to MultiApp" else "Already added", Toast.LENGTH_SHORT).show()
+                                    refreshKey++
+                                } else {
+                                    Toast.makeText(context, "Could not add ${app.label} (error $result)", Toast.LENGTH_LONG).show()
+                                }
                             }.padding(vertical = 9.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             Image(bitmap = app.bitmap, contentDescription = null, modifier = Modifier.size(38.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(app.label, color = Color(0xFF202124), modifier = Modifier.weight(1f))
-                            Icon(Icons.Filled.Add, contentDescription = "Add")
+                            if (alreadyAdded) {
+                                Text("ADDED", color = Color(0xFF16803C), fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(Icons.Filled.Add, contentDescription = "Add")
+                            }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showAddApps = false }) { Text("CLOSE") } }
+            confirmButton = { TextButton(onClick = { showAddApps = false }) { Text("DONE") } }
         )
     }
 }
@@ -534,40 +567,35 @@ var clickMenu: (Int)->Unit = { index->
     }
 }
 
-var uninstall: (ApkInfo)->Unit = { apkInfo ->
+var uninstall: (ApkInfo)->Int = { apkInfo ->
     HackApi.uninstallPackage(apkInfo.pkgName, userSpace)
 }
 
-var install: (ApkInfo)->Unit = { apkInfo ->
+var install: (ApkInfo)->Int = { apkInfo ->
     val ret = HackApi.installPackageFromHost(apkInfo.pkgName, userSpace, false)
-
     when (ret) {
-        INSTALL_SUCCEEDED ->
-            Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_success,
-                Toast.LENGTH_SHORT).show()
-        INSTALL_FAILED_ALREADY_EXISTS ->
-            Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_already_installed,
-                Toast.LENGTH_SHORT).show()
-        else ->
-            Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_fail, Toast.LENGTH_SHORT).show()
+        INSTALL_SUCCEEDED -> Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_success, Toast.LENGTH_SHORT).show()
+        INSTALL_FAILED_ALREADY_EXISTS -> Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_already_installed, Toast.LENGTH_SHORT).show()
+        else -> Toast.makeText(MoonApplication.INSTANCE(), "Install failed ($ret)", Toast.LENGTH_LONG).show()
     }
+    ret
 }
 
 var startApp: (ApkInfo)->Unit = { apkInfo ->
-    var intent:Intent? = null
-    if (apkInfo.sysInstalled) {
-        intent = MoonApplication.INSTANCE().packageManager.getLaunchIntentForPackage(apkInfo.pkgName)
-        intent?.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-    } else {
-        Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_unsupport, Toast.LENGTH_SHORT).show()
-    }
-
-    if (intent != null) {
-        Log.d(TAG, "begin start " + apkInfo.pkgName)
-        val startRet = HackApi.startActivity(intent, userSpace)
-        if (startRet != START_SUCCESS) {
-            Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_fail, Toast.LENGTH_SHORT).show()
+    try {
+        val intent = HackApi.getLaunchIntentForPackage(apkInfo.pkgName, userSpace)
+        if (intent == null) {
+            Toast.makeText(MoonApplication.INSTANCE(), "App is not installed in Space $userSpace. Use ADD APPS first.", Toast.LENGTH_LONG).show()
+        } else {
+            Log.d(TAG, "Starting virtual app ${apkInfo.pkgName} in space $userSpace")
+            val startRet = HackApi.startActivity(intent, userSpace)
+            if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
+                Toast.makeText(MoonApplication.INSTANCE(), "Open failed ($startRet)", Toast.LENGTH_LONG).show()
+            }
         }
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName}", e)
+        Toast.makeText(MoonApplication.INSTANCE(), "Open failed: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
     }
 }
 
