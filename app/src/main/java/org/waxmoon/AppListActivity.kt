@@ -136,7 +136,7 @@ fun isInstall(info: ApkInfo): Boolean {
     return try {
         val installedInfo = MoonApplication.INSTANCE().packageManager.getPackageInfo(info.getShellPackage(), 0)
         // Force an update of the old helper APK so its obsolete launcher entry is removed.
-        installedInfo.longVersionCode >= 1017L
+        installedInfo.longVersionCode >= 1018L
     } catch (e: Exception) {
         false
     }
@@ -484,7 +484,7 @@ fun HelperUpdatePrompt() {
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         installedVersion = readInstalledVersion()
-        required = installedVersion < 1018L && installedVersion > 0L
+        required = installedVersion < 1018L
         if (!required) {
             Toast.makeText(context, "Virtual helper is up to date", Toast.LENGTH_SHORT).show()
         } else {
@@ -495,7 +495,7 @@ fun HelperUpdatePrompt() {
     LaunchedEffect(Unit) {
         installedVersion = readInstalledVersion()
         // Always check at app launch, not only after entering the app dashboard.
-        required = installedVersion in 1L..1017L
+        required = installedVersion < 1018L
         MoonApplication.recordDiagnostic("Helper package version check: package=${BuildConfig.ASSIST_PACKAGE}, installedVersion=$installedVersion, required=$required, targetVersion=1018")
     }
 
@@ -504,7 +504,7 @@ fun HelperUpdatePrompt() {
             onDismissRequest = { },
             title = { Text("Virtual helper update required") },
             text = {
-                Text("The installed helper is version $installedVersion. Update to version 1.0.18 to remove the legacy WaxMoon launcher redirect.")
+                Text(if (installedVersion == 0L) "The virtual helper is not installed. Install version 1.0.18 to enable the helper runtime and remove the legacy WaxMoon launcher redirect." else "The installed helper is version $installedVersion. Update to version 1.0.18 to remove the legacy WaxMoon launcher redirect.")
             },
             confirmButton = {
                 TextButton(onClick = {
