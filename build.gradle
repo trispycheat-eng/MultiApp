@@ -31,5 +31,5 @@ ext {
     versionCode = 1020
     versionName = "1.0.20"
     masterPkg = "org.waxmoon.github64"
-    assistPkg = "org.waxmoon.github32"
+    assistPkg = "org.waxmoon.githu32"
 }
