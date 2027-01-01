@@ -57,5 +57,5 @@ afterEvaluate {
 }
 
 dependencies {
-    implementation project(path: ':opensdk')
+    implementation project(path: ':opensdkAssist')
 }
