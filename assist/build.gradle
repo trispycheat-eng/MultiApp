@@ -5,16 +5,13 @@ plugins {
 android {
     compileSdk rootProject.ext.compileSdkVersion
 
-
     defaultConfig {
         applicationId rootProject.ext.assistPkg
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
         versionCode rootProject.ext.versionCode
         versionName rootProject.ext.versionName
-
         ndk.abiFilters 'armeabi-v7a'
-
         manifestPlaceholders = [masterPkg: "${rootProject.ext.masterPkg}"]
     }
 
@@ -28,35 +25,32 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-
     }
 
-    tasks.named("assembleRelease").configure {
-        doLast {
-        FileTree apks = fileTree(dir: "${buildDir}" + "/outputs/apk/release", include: ['*.apk'])
-        apks.each { File file ->
-            if (file.name.endsWith("unaligned.apk")) {
-                delete file
-            } else {
-                File tmp = new File("${rootProject.rootDir}/app/src/main/assets/")
-                tmp.mkdirs()
-                println(file)
-                println(tmp)
-                copy {
-                    from file
-                    into tmp
-                    include file.name
-                    rename (file.name,"assist.apk")
-                }
-
-            }
-        }
-    }
-        }
-    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// Copy the freshly built helper APK into the host app before it is packaged.
+tasks.named('assembleRelease').configure {
+    doLast {
+        FileTree apks = fileTree(dir: "${buildDir}/outputs/apk/release", include: ['*.apk'])
+        apks.each { File file ->
+            if (file.name.endsWith('unaligned.apk')) {
+                delete file
+            } else {
+                File destination = new File("${rootProject.rootDir}/app/src/main/assets/")
+                destination.mkdirs()
+                copy {
+                    from file
+                    into destination
+                    include file.name
+                    rename(file.name, 'assist.apk')
+                }
+            }
+        }
     }
 }
 
