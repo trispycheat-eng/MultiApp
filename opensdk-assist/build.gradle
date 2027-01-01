@@ -14,9 +14,9 @@ android {
 
         buildConfigField "boolean", "localTest", "${rootProject.ext.localTest}"
         buildConfigField "boolean", "isMasterPkg", "false"
-        buildConfigField "String", "ENGINE_JAR_NAME", "\"\${rootProject.ext.hackJarName}\""
-        buildConfigField "String", "ASSIST_PACKAGE", "\"\${rootProject.ext.assistPkg}\""
-        buildConfigField "String", "MASTER_PACKAGE", "\"\${rootProject.ext.masterPkg}\""
+        buildConfigField "String", "ENGINE_JAR_NAME", "\"${rootProject.ext.hackJarName}\""
+        buildConfigField "String", "ASSIST_PACKAGE", "\"${rootProject.ext.assistPkg}\""
+        buildConfigField "String", "MASTER_PACKAGE", "\"${rootProject.ext.masterPkg}\""
         manifestPlaceholders = [masterPkg: "${rootProject.ext.masterPkg}"]
     }
 
