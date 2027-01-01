@@ -29,6 +29,9 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Build updated helper APK first
+        run: ./gradlew :assist:assembleRelease --no-daemon --max-workers=2
+
       - name: Build debug APK (retry temporary Maven rate limits)
         shell: bash
         run: |
