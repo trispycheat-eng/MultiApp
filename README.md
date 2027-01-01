@@ -14,7 +14,7 @@ This project is maintained by **TrispyCheats**.
 No sponsors are currently listed. Interested in sponsoring or collaborating?
 
 ### Telegram
-[ @TrispyCheat ](https://t.me/TrispyCheat)
+[ @TrispyCheats ](https://t.me/TrispyCheats)
 
 ## Maintenance Status
 
