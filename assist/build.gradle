@@ -15,9 +15,7 @@ android {
 
         ndk.abiFilters 'armeabi-v7a'
 
-        if (!rootProject.ext.isMasterPkg) {
-            manifestPlaceholders = [masterPkg: "${rootProject.ext.masterPkg}"]
-        }
+        manifestPlaceholders = [masterPkg: "${rootProject.ext.masterPkg}"]
     }
 
     buildTypes {
@@ -33,7 +31,8 @@ android {
 
     }
 
-    build.doLast {
+    tasks.named("assembleRelease").configure {
+        doLast {
         FileTree apks = fileTree(dir: "${buildDir}" + "/outputs/apk/release", include: ['*.apk'])
         apks.each { File file ->
             if (file.name.endsWith("unaligned.apk")) {
@@ -51,6 +50,8 @@ android {
                 }
 
             }
+        }
+    }
         }
     }
     compileOptions {
