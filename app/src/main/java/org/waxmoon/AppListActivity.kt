@@ -99,6 +99,7 @@ const val INSTALL_FAILED_INVALID_URI = -3
 
 const val START_SUCCESS = 0
 const val REDIRECT_SHIM_PACKAGE = "org.waxmoon.github3"
+private val recentVirtualLaunchRequests = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
 
 val TAG = AppListActivity::class.simpleName
@@ -1016,11 +1017,26 @@ private fun waitForVirtualApp(packageName: String, spaceId: Int, timeoutMs: Long
     return false
 }
 
-var startApp: (ApkInfo)->Unit = { apkInfo ->
+var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
     val appContext = MoonApplication.INSTANCE()
     try {
         val pkg = apkInfo.pkgName
         val launchSpace = userSpace
+        val launchKey = "$launchSpace:$pkg"
+        val now = android.os.SystemClock.elapsedRealtime()
+        val allowLaunch = synchronized(recentVirtualLaunchRequests) {
+            val previous = recentVirtualLaunchRequests[launchKey]
+            if (previous != null && now - previous < 15000L) {
+                false
+            } else {
+                recentVirtualLaunchRequests[launchKey] = now
+                true
+            }
+        }
+        if (!allowLaunch) {
+            MoonApplication.recordDiagnostic("Repeated launch request suppressed for $pkg in space $launchSpace")
+            return@startApp
+        }
         val installed = try {
             HackApi.getInstalledPackages(0, launchSpace)?.contains(pkg) == true
         } catch (e: Exception) {
@@ -1145,89 +1161,36 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
 
                 var startRet = HackApi.startActivity(launchIntent, launchSpace)
                 MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $launchSpace")
-                if (startRet == -92 && virtualTargetActivity != null) {
-                    // A registered component can still fail if its virtual package
-                    // runtime metadata is stale. Refresh from Android's installed
-                    // package record once, without creating another staging copy.
-                    val refreshResult = try {
-                        repairVirtualPackageFromHost(appContext, pkg, launchSpace)
-                    } catch (refreshError: Throwable) {
-                        MoonApplication.recordDiagnostic("Post -92 host refresh failed for $pkg: $refreshError")
-                        -100
-                    }
-                    MoonApplication.recordDiagnostic("Post -92 direct host refresh returned $refreshResult for $pkg")
-                    if (refreshResult == INSTALL_SUCCEEDED || refreshResult == INSTALL_FAILED_ALREADY_EXISTS) {
-                        val refreshedActivity = try {
-                            targetComponent?.let { HackApi.getActivityInfo(it, 0, launchSpace) }
-                        } catch (refreshError: Throwable) {
-                            MoonApplication.recordDiagnostic("ActivityInfo lookup after -92 refresh failed for $pkg: $refreshError")
-                            null
-                        } ?: virtualTargetActivity
-                        val refreshedComponent = android.content.ComponentName(
-                            refreshedActivity.packageName, refreshedActivity.name
-                        )
-                        val refreshedIntent = Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setComponent(refreshedComponent)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                        MoonApplication.recordDiagnostic("Retrying $pkg after virtual package refresh via ${refreshedComponent.flattenToShortString()}")
-                        startRet = HackApi.startActivity(refreshedIntent, launchSpace)
-                        MoonApplication.recordDiagnostic("Refreshed explicit launch returned $startRet for $pkg")
-                    }
-                }
-                var packageStartAttempted = false
+                var packageStartAccepted = false
                 if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
-                    packageStartAttempted = true
-                    // Some older engine builds resolve a package entry point more
-                    // reliably than a custom Activity Intent. This is still routed
-                    // through the requested virtual space by OpenSDK.
-                    val packageStart = try {
+                    // startPackage is deprecated and only confirms that the engine accepted
+                    // the request. It does not prove that an activity was actually started.
+                    packageStartAccepted = try {
                         HackApi.startPackage(pkg, launchSpace)
                     } catch (fallbackError: Throwable) {
                         MoonApplication.recordDiagnostic("Package-level launch fallback threw for $pkg: $fallbackError")
                         false
                     }
                     MoonApplication.recordDiagnostic(
-                        "Package-level launch fallback returned $packageStart for $pkg in space $launchSpace"
+                        "Package-level launch fallback returned $packageStartAccepted for $pkg in space $launchSpace; " +
+                            "original startActivity result=$startRet"
                     )
-                    if (packageStart) startRet = START_SUCCESS
                 }
-                if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
-                    MoonApplication.recordDiagnostic("Engine accepted launch request for $pkg: result=$startRet")
+                val launchAccepted = startRet == START_SUCCESS || startRet == 2 || startRet == 3 || packageStartAccepted
+                if (launchAccepted) {
+                    MoonApplication.recordDiagnostic(
+                        "Launch request accepted for $pkg (startActivity=$startRet, packageFallback=$packageStartAccepted); waiting for activity visibility"
+                    )
                     Thread {
-                        var running = waitForVirtualApp(pkg, launchSpace, 10000L)
-                        if (!running && !packageStartAttempted) {
-                            packageStartAttempted = true
-                            val packageStart = try {
-                                HackApi.startPackage(pkg, launchSpace)
-                            } catch (fallbackError: Throwable) {
-                                MoonApplication.recordDiagnostic("Delayed package-level launch fallback threw for $pkg: $fallbackError")
-                                false
-                            }
-                            MoonApplication.recordDiagnostic("Delayed package-level fallback returned $packageStart for $pkg in space $launchSpace")
-                            if (packageStart) running = waitForVirtualApp(pkg, launchSpace, 8000L)
-                        }
-                        if (!running && virtualComponent != null) {
-                            val explicitIntent = Intent(Intent.ACTION_MAIN)
-                                .addCategory(Intent.CATEGORY_LAUNCHER)
-                                .setComponent(virtualComponent)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                            val explicitResult = try {
-                                HackApi.startActivity(explicitIntent, launchSpace)
-                            } catch (retryError: Throwable) {
-                                MoonApplication.recordDiagnostic("Explicit launcher retry threw for $pkg: $retryError")
-                                -100
-                            }
-                            MoonApplication.recordDiagnostic("Explicit launcher retry returned $explicitResult for $pkg in space $launchSpace")
-                            if (explicitResult == START_SUCCESS || explicitResult == 2 || explicitResult == 3) {
-                                running = waitForVirtualApp(pkg, launchSpace, 8000L)
-                            }
-                        }
-                        MoonApplication.recordDiagnostic("Final post-launch activity check for $pkg in space $launchSpace: running=$running")
+                        val running = waitForVirtualApp(pkg, launchSpace, 12000L)
+                        MoonApplication.recordDiagnostic(
+                            "Post-launch activity check for $pkg in space $launchSpace: running=$running; " +
+                                "startActivity=$startRet; packageFallback=$packageStartAccepted"
+                        )
                         if (!running) {
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                Toast.makeText(appContext, "$pkg still has no confirmed running activity after launch retries. See Crash Logs.", Toast.LENGTH_LONG).show()
-                            }
+                            MoonApplication.recordDiagnostic(
+                                "No running activity became visible for $pkg. Automatic reinstall/relaunch was stopped to prevent repeated feedback."
+                            )
                         }
                     }.start()
                 } else {
