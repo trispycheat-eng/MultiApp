@@ -15,11 +15,11 @@ REDIRECT_PREFIXES = (
     b"market://details?id=",
 )
 LEGACY_STORE_PACKAGE = b"com.android.vending"
-HOST_APP_PACKAGE = b"org.waxmoon.github64"
+HOST_APP_PACKAGE = b"org.waxmoon.github32"
 EXPECTED_ABIS = {"arm64-v8a", "armeabi-v7a"}
 
 if len(LEGACY_STORE_PACKAGE) != len(HOST_APP_PACKAGE):
-    raise RuntimeError("Redirect shim package must keep the native package-string width")
+    raise RuntimeError("Redirect receiver package must keep the native package-string width")
 
 
 def patch_native_library(name: str, payload: bytes) -> tuple[bytes, int, int]:
@@ -99,7 +99,7 @@ def main() -> None:
                 if LEGACY_STORE_PACKAGE + b"\0" in data:
                     raise RuntimeError(f"Verification failed for {abi}: Play Store package target remains")
                 if HOST_APP_PACKAGE + b"\0" not in data:
-                    raise RuntimeError(f"Verification failed for {abi}: redirect shim target missing")
+                    raise RuntimeError(f"Verification failed for {abi}: helper redirect receiver target missing")
 
         os.replace(temp_name, ENGINE)
         print(
