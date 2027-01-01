@@ -98,6 +98,7 @@ const val INSTALL_FAILED_INVALID_APK = -2
 const val INSTALL_FAILED_INVALID_URI = -3
 
 const val START_SUCCESS = 0
+const val REDIRECT_SHIM_PACKAGE = "org.waxmoon.github3"
 
 
 val TAG = AppListActivity::class.simpleName
@@ -488,8 +489,9 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
 @Composable
 fun HelperUpdatePrompt() {
     val context = LocalContext.current
-    var required by remember { mutableStateOf(false) }
+    var helperRequired by remember { mutableStateOf(false) }
     var installedVersion by remember { mutableStateOf(0L) }
+    var redirectShimInstalled by remember { mutableStateOf(false) }
 
     fun readInstalledVersion(): Long {
         return try {
@@ -499,38 +501,71 @@ fun HelperUpdatePrompt() {
         }
     }
 
+    fun isRedirectShimInstalled(): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(REDIRECT_SHIM_PACKAGE, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun refreshComponentState() {
+        installedVersion = readInstalledVersion()
+        helperRequired = installedVersion < 1020L
+        redirectShimInstalled = isRedirectShimInstalled()
+    }
+
     val installer = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        installedVersion = readInstalledVersion()
-        required = installedVersion < 1020L
-        if (!required) {
-            Toast.makeText(context, "Virtual helper is up to date", Toast.LENGTH_SHORT).show()
+        refreshComponentState()
+        if (!helperRequired && redirectShimInstalled) {
+            Toast.makeText(context, "Required components are installed", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "Helper update did not finish. Please retry.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Finish installing the required component to continue.", Toast.LENGTH_LONG).show()
         }
     }
 
     LaunchedEffect(Unit) {
-        installedVersion = readInstalledVersion()
-        // Always check at app launch, not only after entering the app dashboard.
-        required = installedVersion < 1020L
-        MoonApplication.recordDiagnostic("Helper package version check: package=${BuildConfig.ASSIST_PACKAGE}, installedVersion=$installedVersion, required=$required, targetVersion=1020")
+        refreshComponentState()
+        // The new shim package is intentionally separate from the virtual helper:
+        // it can receive the native engine's explicit VIEW intent without changing
+        // the shared UID or identity of the existing virtualization helper.
+        MoonApplication.recordDiagnostic(
+            "Component check: helperPackage=${BuildConfig.ASSIST_PACKAGE}, helperVersion=$installedVersion, " +
+                "helperRequired=$helperRequired, redirectShimPackage=$REDIRECT_SHIM_PACKAGE, " +
+                "redirectShimInstalled=$redirectShimInstalled"
+        )
     }
 
-    if (required) {
+    if (helperRequired || !redirectShimInstalled) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("Virtual helper update required") },
+            title = {
+                Text(if (helperRequired) "Virtual helper update required" else "Redirect fix required")
+            },
             text = {
-                Text(if (installedVersion == 0L) "The TrispyCheats virtual helper is not installed. Install version 1.0.20 to enable the virtual app runtime." else "The installed virtual helper is version $installedVersion. Update to version 1.0.20 to continue.")
+                Text(
+                    if (helperRequired) {
+                        if (installedVersion == 0L) {
+                            "The TrispyCheats virtual helper is not installed. Install version 1.0.20 to enable the virtual app runtime."
+                        } else {
+                            "The installed virtual helper is version $installedVersion. Update to version 1.0.20 to continue."
+                        }
+                    } else {
+                        "Install the small TrispyCheats redirect helper once. It silently handles the old Play Store link that was causing repeated failed messages and vibration."
+                    }
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
                     try {
-                        val file = File(context.externalCacheDir, "assist.apk")
+                        val assetName = if (helperRequired) "assist.apk" else "redirect-shim.apk"
+                        val cacheName = if (helperRequired) "assist.apk" else "redirect-shim.apk"
+                        val file = File(context.externalCacheDir, cacheName)
                         if (file.exists()) file.delete()
-                        FileUtils.extractAsset(context, "assist.apk", file)
+                        FileUtils.extractAsset(context, assetName, file)
                         val authority = context.packageName + ":" + MoonProvider::class.qualifiedName
                         val uri = FileProvider.getUriForFile(context, authority, file)
                         val installIntent = Intent(Intent.ACTION_VIEW).apply {
@@ -539,10 +574,12 @@ fun HelperUpdatePrompt() {
                         }
                         installer.launch(installIntent)
                     } catch (error: Exception) {
-                        Log.e(TAG, "Could not start helper update", error)
-                        Toast.makeText(context, "Helper update failed: ${error.message}", Toast.LENGTH_LONG).show()
+                        Log.e(TAG, "Could not start required component install", error)
+                        Toast.makeText(context, "Component install failed: ${error.message}", Toast.LENGTH_LONG).show()
                     }
-                }) { Text("UPDATE HELPER") }
+                }) {
+                    Text(if (helperRequired) "UPDATE HELPER" else "INSTALL REDIRECT FIX")
+                }
             }
         )
     }
