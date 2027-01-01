@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        // Keep this package ID exactly the same width as com.android.vending in
+        // the native engine so the package redirect can be patched in place.
+        applicationId "org.waxmoon.github3"
+        minSdk rootProject.ext.minSdkVersion
+        targetSdk rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// Package the tiny, no-UI redirect handler inside the main application.
+afterEvaluate {
+    tasks.named('assembleRelease').configure {
+        doLast {
+            FileTree apks = fileTree(dir: "${buildDir}/outputs/apk/release", include: ['*.apk'])
+            apks.each { File file ->
+                if (file.name.endsWith('unaligned.apk')) {
+                    delete file
+                } else {
+                    File destination = new File("${rootProject.rootDir}/app/src/main/assets/")
+                    destination.mkdirs()
+                    copy {
+                        from file
+                        into destination
+                        rename(file.name, 'redirect-shim.apk')
+                    }
+                }
+            }
+        }
+    }
+}
