@@ -674,7 +674,7 @@ var install: (ApkInfo)->Int = { apkInfo ->
     ret
 }
 
-var startApp: (ApkInfo)->Unit = { apkInfo ->
+var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
     val appContext = MoonApplication.INSTANCE()
     try {
         val pkg = apkInfo.pkgName
