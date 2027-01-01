@@ -56,13 +56,18 @@ class AppListActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GithubMultiAppTheme {
+                var loading by rememberSaveable { mutableStateOf(true) }
+                var authenticated by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(1400)
+                    loading = false
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     AnimatedWhiteWavesBackground()
-                    var authenticated by rememberSaveable { mutableStateOf(false) }
-                    if (authenticated) {
-                        AppLayout()
-                    } else {
-                        LoginScreen(onLogin = { username, password ->
+                    when {
+                        loading -> StartupLoadingScreen()
+                        authenticated -> AppLayout()
+                        else -> LoginScreen(onLogin = { username, password ->
                             authenticated = username == "Trispy" && password == "Trispy"
                         })
                     }
@@ -221,6 +226,37 @@ fun AnimatedWhiteWavesBackground() {
             if (step == 0) softPath.moveTo(x, y) else softPath.lineTo(x, y)
         }
         drawPath(softPath, color = Color(0xFFCBD7E8).copy(alpha = 0.65f), style = Stroke(width = 4f))
+    }
+}
+
+@Composable
+fun StartupLoadingScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier.size(92.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF172554), Color(0xFF2563EB)))),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                Text("TC", color = Color.White, fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.h4)
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("TRISPY CHEATS", color = Color(0xFF172554),
+                fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.h6)
+            Spacer(Modifier.height(18.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(34.dp),
+                color = Color(0xFF2563EB),
+                strokeWidth = 3.dp
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Starting MultiApp…", color = Color(0xFF53627A),
+                style = MaterialTheme.typography.caption)
+        }
     }
 }
 
@@ -642,49 +678,70 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
     val appContext = MoonApplication.INSTANCE()
     try {
         val pkg = apkInfo.pkgName
-        var installed = try {
+        val installed = try {
             HackApi.getInstalledPackages(0, userSpace)?.contains(pkg) == true
         } catch (e: Exception) {
             Log.e(TAG, "Virtual package check failed for $pkg in space $userSpace", e)
             false
         }
 
-        // The dashboard can outlive a virtual-space refresh. Reconcile the real
-        // virtual package list and retry installation before showing a false error.
         if (!installed) {
-            Log.w(TAG, "$pkg missing from virtual package list in space $userSpace; retrying install")
-            val retry = HackApi.installPackageFromHost(pkg, userSpace, true)
-            Log.i(TAG, "Retry install result for $pkg: $retry")
-            installed = try {
-                HackApi.getInstalledPackages(0, userSpace)?.contains(pkg) == true
-            } catch (_: Exception) { false }
+            Toast.makeText(appContext, "$pkg is not installed in Space $userSpace. Remove it and add it again.", Toast.LENGTH_LONG).show()
+            return@var
         }
 
-        if (!installed) {
-            Toast.makeText(appContext, "Could not find $pkg in Space $userSpace. Remove it and add it again.", Toast.LENGTH_LONG).show()
-        } else {
-        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
-        val activities = HackApi.queryIntentActivities(mainIntent, null, 0, userSpace)
-        val activity = activities?.firstOrNull()?.activityInfo
-        val launchIntent = if (activity != null) {
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(pkg)
+
+        // First ask the virtual package manager. Some games return no result through
+        // the virtual resolver even though their launcher activity exists on the host.
+        var component: android.content.ComponentName? = null
+        try {
+            val virtualActivities = HackApi.queryIntentActivities(launcherIntent, null, 0, userSpace)
+            val info = virtualActivities?.firstOrNull()?.activityInfo
+            if (info != null) component = android.content.ComponentName(info.packageName, info.name)
+        } catch (e: Exception) {
+            Log.w(TAG, "Virtual launcher resolution failed for $pkg", e)
+        }
+
+        if (component == null) {
+            try {
+                val hostActivity = appContext.packageManager
+                    .queryIntentActivities(launcherIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                    .firstOrNull()?.activityInfo
+                if (hostActivity != null) {
+                    component = android.content.ComponentName(hostActivity.packageName, hostActivity.name)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Host launcher resolution failed for $pkg", e)
+            }
+        }
+
+        val launchIntent = if (component != null) {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(activity.packageName, activity.name)
+                .setComponent(component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } else {
-            HackApi.getLaunchIntentForPackage(pkg, userSpace)
+            try { HackApi.getLaunchIntentForPackage(pkg, userSpace) } catch (e: Exception) {
+                Log.w(TAG, "Virtual getLaunchIntentForPackage failed for $pkg", e)
+                null
+            }
         }
 
         if (launchIntent == null) {
-            Log.e(TAG, "No launcher activity for $pkg in virtual space $userSpace")
-            Toast.makeText(appContext, "$pkg is installed, but has no launchable activity in this space.", Toast.LENGTH_LONG).show()
-        } else {
-        Log.i(TAG, "Launching $pkg in virtual space $userSpace with $launchIntent")
+            Log.e(TAG, "No launcher activity found for $pkg in virtual space $userSpace")
+            Toast.makeText(appContext,
+                "No launch activity found for $pkg. Re-add the app; if it still fails, this app may not be supported in MultiApp.",
+                Toast.LENGTH_LONG).show()
+            return@var
+        }
+
+        Log.i(TAG, "Launching $pkg in virtual space $userSpace using $launchIntent")
         val startRet = HackApi.startActivity(launchIntent, userSpace)
         if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
             Log.e(TAG, "Virtual launch failed for $pkg: $startRet")
             Toast.makeText(appContext, "Open failed ($startRet). Check Crash Logs.", Toast.LENGTH_LONG).show()
-        }
-        }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
