@@ -6,40 +6,15 @@
 
 [中文](docs/READEME-zh-CN.md)
 
-## Business Warning
-Over a long period of time in the past, through user feedback, servers, internet safety departments and other channels, we have discovered a variety of cheat software that seriously infringed on commercialization and Internet security. We have emphasized industry security from the beginning and prohibited illegal uses. From today on, github will no longer be maintained. If you need to use multi-open software, please download from [GooglePlay Store](https://play.google.com/store/apps/details?id=com.waxmoon.ma.gp). For business cooperation, please contact the only legal WeChat: WaxMoon2018
+## Sponsors & Contact
 
-## About us
+This project is maintained by **TrispyCheats**.
 
-### Our official product
-
-#### [MultiApp Ultra](https://play.google.com/store/apps/details?id=com.waxmoon.ma.nova.gp) [Backup link](docs/res/MultiApp_ultra.apk)
-
-This is a modern-style Android multi-account assistant that allows you to use multiple instances of the same app and run multiple accounts simultaneously on a single phone—including WhatsApp, Facebook, Instagram, WeChat, and more.
-
-1: MultiApp Ultra is compatible with major smartphone brands (such as Xiaomi, Samsung, Huawei, OPPO, and Vivo) and supports Android versions 8 through 17.
-
-2: It supports Google Play Services, giving you unlimited access to premium games and apps from both domestic and international markets.
-
-3: It operates within an independent virtual environment, free from system restrictions, ensuring a simple, stable, and efficient experience.
-
-
-#### 功能亮点
-
-| 1. Home page | 2. Navigation page | 3. Private space |
-| :---: | :---: | :---: |
-| ![Home](docs/res/ultra_main_1.jpg) | ![Nav](docs/res/ultra_main_2.jpg) | ![Private](docs/res/ultra_main_3.jpg) |
-| **4. Storage Manager** | **5. Settings** | |
-| ![Storage](docs/res/ultra_main_4.jpg) | ![Settings](docs/res/ultra_main_5.jpg) | |
-
-
-
-#### [GooglePlay MultiApp](https://play.google.com/store/apps/details?id=com.waxmoon.ma.gp) [Backup link](docs/res/MultiApp-GooglePlay.apk)
-
-This is a simple and easy-to-use and free Android multi-opening assistant, which can use multiple identical applications and run multiple accounts on one mobile phone, including: whatsapp, facebook, instagram, WeChat, etc.
+### Sponsors
+No sponsors are currently listed. Interested in sponsoring or collaborating?
 
 ### Telegram
-https://t.me/xunijun
+[ @TrispyCheat ](https://t.me/TrispyCheat)
 
 ## Maintenance Status
 
@@ -290,20 +265,11 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
 *  multi-open app
 *  without install to enjoy
 
-## Business Features
-*  Function customization
-*  Business license
-*  others...
-
-
 ## License Notes
 Both this project and opensdk use the AGPL-3.0 license. Before publishing your software, please let us know your thoughts. In some cases, you can use it freely.
 
 ## Safety Notes
 From the perspective of code security and industry security, we **disabled the software debugging** function. If you have relevant legal needs, you can contact by wechat.
-
-## Others
-If you see advertisements when using the software, this is a normal phenomenon. This is our motivation to constantly maintain github. I hope you will understand.
 
 ## Contact Details
 Wechat: WaxMoon2018
