@@ -213,9 +213,10 @@ dns.nextdns.io
         val host = readQuestionName(dnsQuery) ?: return null
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val allowlist = normalizeDomains(prefs.getString(PREF_ALLOWLIST, "") ?: "")
-        val blocklist = normalizeDomains(
-            prefs.getString(PREF_BLOCKLIST, DEFAULT_BLOCKLIST) ?: DEFAULT_BLOCKLIST
-        )
+        // Merge built-in protections with the user's additional rules so
+        // existing installs receive the expanded defaults after an app update.
+        val customBlocklist = prefs.getString(PREF_BLOCKLIST, "") ?: ""
+        val blocklist = normalizeDomains("$DEFAULT_BLOCKLIST\n$customBlocklist")
 
         val blocked = !matchesDomain(host, allowlist) && matchesDomain(host, blocklist)
         val dnsResponse = if (blocked) {
