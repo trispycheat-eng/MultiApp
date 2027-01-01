@@ -621,23 +621,7 @@ fun ApkItem(modifier: Modifier = Modifier, apkInfo: ApkInfo) {
     }
 }
 
-var clickMenu: (Int)->Unit = { index->
-    when (index) {
-        MENU_ENABLE_GP -> {
-            var googlePkgs =
-                listOf("com.google.android.gms", "com.google.android.gsf", "com.android.vending")
-            for (pkg in googlePkgs) {
-                HackApi.installPackageFromHost(pkg, userSpace, false)
-            }
-        }
-        MENU_OPEN_GP -> {
-            var intent:Intent?
-            intent = MoonApplication.INSTANCE().packageManager.getLaunchIntentForPackage("com.android.vending")
-            intent?.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            HackApi.startActivity(intent, userSpace)
-        }
-    }
-}
+// Google Play shortcut intentionally removed. All app launches must use the selected virtual space.
 
 var uninstall: (ApkInfo)->Int = { apkInfo ->
     HackApi.uninstallPackage(apkInfo.pkgName, userSpace)
@@ -654,20 +638,55 @@ var install: (ApkInfo)->Int = { apkInfo ->
 }
 
 var startApp: (ApkInfo)->Unit = { apkInfo ->
+    val appContext = MoonApplication.INSTANCE()
     try {
-        val intent = HackApi.getLaunchIntentForPackage(apkInfo.pkgName, userSpace)
-        if (intent == null) {
-            Toast.makeText(MoonApplication.INSTANCE(), "App is not installed in Space $userSpace. Use ADD APPS first.", Toast.LENGTH_LONG).show()
+        val pkg = apkInfo.pkgName
+        var installed = try {
+            HackApi.getInstalledPackages(0, userSpace)?.contains(pkg) == true
+        } catch (e: Exception) {
+            Log.e(TAG, "Virtual package check failed for $pkg in space $userSpace", e)
+            false
+        }
+
+        // The dashboard can outlive a virtual-space refresh. Reconcile the real
+        // virtual package list and retry installation before showing a false error.
+        if (!installed) {
+            Log.w(TAG, "$pkg missing from virtual package list in space $userSpace; retrying install")
+            val retry = HackApi.installPackageFromHost(pkg, userSpace, true)
+            Log.i(TAG, "Retry install result for $pkg: $retry")
+            installed = try {
+                HackApi.getInstalledPackages(0, userSpace)?.contains(pkg) == true
+            } catch (_: Exception) { false }
+        }
+
+        if (!installed) {
+            Toast.makeText(appContext, "Could not find $pkg in Space $userSpace. Remove it and add it again.", Toast.LENGTH_LONG).show()
         } else {
-            Log.d(TAG, "Starting virtual app ${apkInfo.pkgName} in space $userSpace")
-            val startRet = HackApi.startActivity(intent, userSpace)
-            if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
-                Toast.makeText(MoonApplication.INSTANCE(), "Open failed ($startRet)", Toast.LENGTH_LONG).show()
-            }
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        val activities = HackApi.queryIntentActivities(mainIntent, null, 0, userSpace)
+        val activity = activities?.firstOrNull()?.activityInfo
+        val launchIntent = if (activity != null) {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(activity.packageName, activity.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            HackApi.getLaunchIntentForPackage(pkg, userSpace)
+        }
+
+        if (launchIntent == null) {
+            Log.e(TAG, "No launcher activity for $pkg in virtual space $userSpace")
+            Toast.makeText(appContext, "$pkg is installed, but has no launchable activity in this space.", Toast.LENGTH_LONG).show()
+        } else {
+        Log.i(TAG, "Launching $pkg in virtual space $userSpace with $launchIntent")
+        val startRet = HackApi.startActivity(launchIntent, userSpace)
+        if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
+            Log.e(TAG, "Virtual launch failed for $pkg: $startRet")
+            Toast.makeText(appContext, "Open failed ($startRet). Check Crash Logs.", Toast.LENGTH_LONG).show()
+        }
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName}", e)
-        Toast.makeText(MoonApplication.INSTANCE(), "Open failed: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
+        Toast.makeText(appContext, "Open failed: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
     }
 }
 
