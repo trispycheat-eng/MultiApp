@@ -168,100 +168,13 @@ fun AssistInstallDialog() {
 
 @Composable
 fun AppLayout() {
-    var unlocked by rememberSaveable { mutableStateOf(false) }
-    if (!unlocked) {
-        HellLoginScreen(onSuccess = { unlocked = true })
-    } else {
-        Box(modifier = Modifier.fillMaxSize()) {
-            HellAnimatedBackdrop()
-            Scaffold(
-                backgroundColor = Color.Transparent,
-                topBar = { MyAppBar() },
-                content = { innerPadding ->
-                    BodyContent(Modifier.padding(innerPadding))
-                    AssistInstallDialog()
-                }
-            )
+    Scaffold(
+        topBar = { MyAppBar() },
+        content = { innerPadding ->
+            BodyContent(Modifier.padding(innerPadding))
+            AssistInstallDialog()
         }
-    }
-}
-
-@Composable
-fun HellAnimatedBackdrop() {
-    val transition = rememberInfiniteTransition()
-    val pulse by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        )
     )
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(
-                colors = listOf(Color(0xFF09000F), Color(0xFF21000D), Color(0xFF050509))
-            ))
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.34f)
-            drawCircle(Color(0xFF8A00FF).copy(alpha = pulse * 0.22f), radius = size.width * 0.43f, center = center)
-            drawCircle(Color(0xFFFF1744).copy(alpha = pulse * 0.16f), radius = size.width * 0.30f, center = center)
-            drawCircle(Color(0xFFB44CFF).copy(alpha = 0.65f), radius = size.width * 0.36f, center = center, style = Stroke(width = 2.dp.toPx()))
-            drawCircle(Color(0xFFFF1744).copy(alpha = 0.5f), radius = size.width * 0.25f, center = center, style = Stroke(width = 1.dp.toPx()))
-        }
-    }
-}
-
-@Composable
-fun HellLoginScreen(onSuccess: () -> Unit) {
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var error by rememberSaveable { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxSize()) {
-        HellAnimatedBackdrop()
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-        ) {
-            Text("TRISPY CHEATS", color = Color(0xFFE7C5FF), style = MaterialTheme.typography.h4, fontWeight = FontWeight.Black)
-            Spacer(Modifier.height(8.dp))
-            Text("ENTER THE HELL GATE", color = Color(0xFFFF4569), fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(30.dp))
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it; error = false },
-                label = { Text("Username", color = Color(0xFFD7B7E8)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                colors = TextFieldDefaults.outlinedTextFieldColors(textColor = Color.White, focusedBorderColor = Color(0xFFB44CFF), unfocusedBorderColor = Color(0xFF74305F), cursorColor = Color(0xFFFF4569))
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it; error = false },
-                label = { Text("Password", color = Color(0xFFD7B7E8)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = TextFieldDefaults.outlinedTextFieldColors(textColor = Color.White, focusedBorderColor = Color(0xFFB44CFF), unfocusedBorderColor = Color(0xFF74305F), cursorColor = Color(0xFFFF4569))
-            )
-            if (error) {
-                Spacer(Modifier.height(8.dp))
-                Text("ACCESS DENIED — CHECK YOUR DETAILS", color = Color(0xFFFF4569))
-            }
-            Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = { if (username == "Trispy" && password == "Trispy") onSuccess() else error = true },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF8B00D4), contentColor = Color.White)
-            ) { Text("UNLOCK", fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.height(18.dp))
-            Text("TRISPY CHEATS  •  PRIVATE ACCESS", color = Color(0xFF9B7AAE))
-        }
-    }
 }
 
 @Composable
@@ -428,6 +341,12 @@ fun ApkItem(modifier: Modifier = Modifier, apkInfo: ApkInfo) {
                     color = MaterialTheme.colors.secondaryVariant)
             }
 
+            IconButton(onClick = { install(apkInfo) }) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Add app to this space"
+                )
+            }
             IconButton(onClick = { isExpanded = !isExpanded }) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
