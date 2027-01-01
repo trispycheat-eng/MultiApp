@@ -684,64 +684,67 @@ var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
             Log.e(TAG, "Virtual package check failed for $pkg in space $userSpace", e)
             false
         }
-
         if (!installed) {
             Toast.makeText(appContext, "$pkg is not installed in Space $userSpace. Remove it and add it again.", Toast.LENGTH_LONG).show()
             return@startApp
         }
 
-        val launcherIntent = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .setPackage(pkg)
+        var launchIntent: Intent? = null
 
-        // First ask the virtual package manager. Some games return no result through
-        // the virtual resolver even though their launcher activity exists on the host.
-        var component: android.content.ComponentName? = null
+        // Prefer a launch intent built by the virtual package manager.
         try {
-            val virtualActivities = HackApi.queryIntentActivities(launcherIntent, null, 0, userSpace)
-            val info = virtualActivities?.firstOrNull()?.activityInfo
-            if (info != null) component = android.content.ComponentName(info.packageName, info.name)
+            launchIntent = HackApi.getLaunchIntentForPackage(pkg, userSpace)
         } catch (e: Exception) {
-            Log.w(TAG, "Virtual launcher resolution failed for $pkg", e)
+            Log.w(TAG, "Virtual launch-intent lookup failed for $pkg", e)
         }
 
-        if (component == null) {
+        // Some virtual resolver builds return no launcher result. Ask Android's
+        // host PackageManager for the real installed package's launch component,
+        // then pass that explicit component to the virtual runtime.
+        if (launchIntent == null) {
             try {
-                val hostActivity = appContext.packageManager
-                    .queryIntentActivities(launcherIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-                    .firstOrNull()?.activityInfo
-                if (hostActivity != null) {
-                    component = android.content.ComponentName(hostActivity.packageName, hostActivity.name)
-                }
+                launchIntent = appContext.packageManager.getLaunchIntentForPackage(pkg)
             } catch (e: Exception) {
-                Log.w(TAG, "Host launcher resolution failed for $pkg", e)
+                Log.w(TAG, "Host launch-intent lookup failed for $pkg", e)
             }
         }
 
-        val launchIntent = if (component != null) {
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(component)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } else {
-            try { HackApi.getLaunchIntentForPackage(pkg, userSpace) } catch (e: Exception) {
-                Log.w(TAG, "Virtual getLaunchIntentForPackage failed for $pkg", e)
-                null
+        // Last resolver fallback: inspect declared activities and use an exported,
+        // enabled activity only when package manager launch-intent APIs failed.
+        if (launchIntent == null) {
+            try {
+                val packageInfo = appContext.packageManager.getPackageInfo(
+                    pkg,
+                    android.content.pm.PackageManager.GET_ACTIVITIES or
+                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+                )
+                val activity = packageInfo.activities?.firstOrNull {
+                    it.enabled && it.exported
+                }
+                if (activity != null) {
+                    launchIntent = Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClassName(pkg, activity.name)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not inspect launcher activities for $pkg", e)
             }
         }
 
         if (launchIntent == null) {
-            Log.e(TAG, "No launcher activity found for $pkg in virtual space $userSpace")
+            Log.e(TAG, "No launch intent could be resolved for $pkg. Check that the app is installed on the host device.")
             Toast.makeText(appContext,
-                "No launch activity found for $pkg. Re-add the app; if it still fails, this app may not be supported in MultiApp.",
+                "Android cannot find a launch activity for $pkg. Check that Free Fire is installed normally on your phone, then remove and add it again.",
                 Toast.LENGTH_LONG).show()
             return@startApp
         }
 
-        Log.i(TAG, "Launching $pkg in virtual space $userSpace using $launchIntent")
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Log.i(TAG, "Starting $pkg in virtual space $userSpace with $launchIntent")
         val startRet = HackApi.startActivity(launchIntent, userSpace)
         if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
             Log.e(TAG, "Virtual launch failed for $pkg: $startRet")
-            Toast.makeText(appContext, "Open failed ($startRet). Check Crash Logs.", Toast.LENGTH_LONG).show()
+            Toast.makeText(appContext, "Virtual launch failed ($startRet). The app may not be supported by this virtualization engine.", Toast.LENGTH_LONG).show()
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
