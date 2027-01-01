@@ -605,7 +605,6 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
                     value = blocklist,
                     onValueChange = { blocklist = it },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
                     maxLines = 7
                 )
                 Text("Allowed domains (these take priority over the blocklist)")
@@ -613,7 +612,6 @@ fun DomainBlockerDialog(onDismiss: () -> Unit) {
                     value = allowlist,
                     onValueChange = { allowlist = it },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
                     maxLines = 5
                 )
                 Text(
