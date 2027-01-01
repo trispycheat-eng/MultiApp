@@ -56,8 +56,16 @@ class AppListActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GithubMultiAppTheme {
-                Surface(color = MaterialTheme.colors.background) {
-                    AppLayout()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedWhiteWavesBackground()
+                    var authenticated by rememberSaveable { mutableStateOf(false) }
+                    if (authenticated) {
+                        AppLayout()
+                    } else {
+                        LoginScreen(onLogin = { username, password ->
+                            authenticated = username == "Trispy" && password == "Trispy"
+                        })
+                    }
                 }
             }
         }
@@ -168,8 +176,103 @@ fun AssistInstallDialog() {
 }
 
 @Composable
+fun AnimatedWhiteWavesBackground() {
+    val transition = rememberInfiniteTransition()
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        )
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(Color(0xFFFDFDFD))
+        val width = size.width
+        val height = size.height
+        for (index in 0..3) {
+            val baseY = height * (0.22f + index * 0.19f)
+            val amplitude = height * (0.018f + index * 0.004f)
+            val shift = phase * width + index * width * 0.27f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, baseY)
+                var x = -width
+                while (x <= width * 2f) {
+                    val local = x + shift
+                    val y = baseY + kotlin.math.sin((local / width) * (Math.PI * 2.0)).toFloat() * amplitude
+                    quadraticBezierTo(x + width * 0.25f, y - amplitude, x + width * 0.5f, y)
+                    x += width * 0.5f
+                }
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(
+                path = path,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFEAF2FF).copy(alpha = 0.18f + index * 0.025f), Color.White.copy(alpha = 0.03f)),
+                    startY = baseY - amplitude * 2f,
+                    endY = baseY + height * 0.35f
+                )
+            )
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(onLogin: (String, String) -> Unit) {
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            elevation = 8.dp,
+            backgroundColor = Color.White.copy(alpha = 0.94f)
+        ) {
+            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("TrispyCheats", style = MaterialTheme.typography.h5, fontWeight = FontWeight.Bold)
+                Text("Login to MultiApp", color = Color.Gray)
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it; error = false },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; error = false },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error) {
+                    Text("Incorrect username or password", color = Color.Red)
+                }
+                Button(
+                    onClick = {
+                        val valid = username == "Trispy" && password == "Trispy"
+                        error = !valid
+                        if (valid) onLogin(username, password)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("LOGIN")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AppLayout() {
     Scaffold(
+        backgroundColor = Color.Transparent,
         topBar = { MyAppBar() },
         content = { innerPadding ->
             BodyContent(Modifier.padding(innerPadding))
