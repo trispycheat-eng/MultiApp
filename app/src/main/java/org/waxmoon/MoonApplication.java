@@ -54,9 +54,10 @@ public class MoonApplication extends HackApplication {
         byte[] marketUrl = "market://details?id=".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] legacyStorePackage = ("com.android.vending" + (char) 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] oldRedirectShimPackage = ("org.waxmoon.github3" + (char) 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] oldHostAppPackage = ("org.waxmoon.github64" + (char) 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         for (String abi : Build.SUPPORTED_ABIS) {
             File library = new File(new File(libRoot, abi), "libmultiapp.so");
-            if (containsBytes(library, playUrl) || containsBytes(library, marketUrl) || containsBytes(library, legacyStorePackage) || containsBytes(library, oldRedirectShimPackage)) return true;
+            if (containsBytes(library, playUrl) || containsBytes(library, marketUrl) || containsBytes(library, legacyStorePackage) || containsBytes(library, oldRedirectShimPackage) || containsBytes(library, oldHostAppPackage)) return true;
         }
         return false;
     }
