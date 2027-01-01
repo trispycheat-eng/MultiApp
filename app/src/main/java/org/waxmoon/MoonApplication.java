@@ -13,6 +13,7 @@ import com.hack.opensdk.HackApplication;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 
@@ -25,6 +26,37 @@ public class MoonApplication extends HackApplication {
         repairEngineCache(base);
         super.attachBaseContext(base);
         sInstance = this;
+    }
+
+    private static boolean containsBytes(File file, byte[] marker) {
+        if (file == null || !file.isFile() || file.length() <= 0 || file.length() > 16 * 1024 * 1024) return false;
+        try (FileInputStream input = new FileInputStream(file)) {
+            byte[] data = new byte[(int) file.length()];
+            int offset = 0;
+            while (offset < data.length) {
+                int count = input.read(data, offset, data.length - offset);
+                if (count < 0) break;
+                offset += count;
+            }
+            if (offset != data.length || marker.length == 0) return false;
+            for (int i = 0; i <= data.length - marker.length; i++) {
+                int j = 0;
+                while (j < marker.length && data[i + j] == marker[j]) j++;
+                if (j == marker.length) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    private static boolean hasLegacyStoreRedirect(File libRoot) {
+        if (libRoot == null) return false;
+        byte[] playUrl = "https://play.google.com/store/apps/details?id=".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] marketUrl = "market://details?id=".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (String abi : Build.SUPPORTED_ABIS) {
+            File library = new File(new File(libRoot, abi), "libmultiapp.so");
+            if (containsBytes(library, playUrl) || containsBytes(library, marketUrl)) return true;
+        }
+        return false;
     }
 
     private static void repairEngineCache(Context context) {
@@ -40,6 +72,10 @@ public class MoonApplication extends HackApplication {
             File engineJar = workspace == null ? null : new File(workspace, "base.apk");
             File libRoot = workspace == null ? null : new File(workspace, "lib");
             boolean hasNativeLib = false;
+            boolean legacyStoreRedirect = hasLegacyStoreRedirect(libRoot);
+            if (legacyStoreRedirect) {
+                recordDiagnostic(context, "Cached engine contains legacy marketplace URLs; forcing extraction of the patched engine.");
+            }
 
             if (libRoot != null) {
                 for (String abi : Build.SUPPORTED_ABIS) {
@@ -52,7 +88,7 @@ public class MoonApplication extends HackApplication {
                 }
             }
 
-            if (engineJar == null || !engineJar.isFile() || engineJar.length() == 0 || !hasNativeLib) {
+            if (engineJar == null || !engineJar.isFile() || engineJar.length() == 0 || !hasNativeLib || legacyStoreRedirect) {
                 recordDiagnostic(context, "Virtualization engine cache is incomplete; forcing engine extraction.");
                 config.delete();
             }

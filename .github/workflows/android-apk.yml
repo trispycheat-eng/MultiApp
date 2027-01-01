@@ -17,6 +17,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Disable bundled marketplace redirect and verify engine payload
+        run: python3 scripts/patch_engine_marketplace_urls.py
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

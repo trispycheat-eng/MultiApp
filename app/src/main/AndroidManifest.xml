@@ -123,6 +123,20 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GithubMultiApp" >
         <activity
+            android:name=".StoreRedirectBlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tcb" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".AppListActivity"
             android:exported="true"
             android:theme="@style/Theme.GithubMultiApp.NoActionBar" >

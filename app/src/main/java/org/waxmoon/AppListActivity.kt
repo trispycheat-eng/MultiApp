@@ -134,7 +134,7 @@ fun isInstall(info: ApkInfo): Boolean {
     return try {
         val installedInfo = MoonApplication.INSTANCE().packageManager.getPackageInfo(info.getShellPackage(), 0)
         // Force an update of the old helper APK so its obsolete launcher entry is removed.
-        installedInfo.longVersionCode >= 1018L
+        installedInfo.longVersionCode >= 1020L
     } catch (e: Exception) {
         false
     }
@@ -482,7 +482,7 @@ fun HelperUpdatePrompt() {
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         installedVersion = readInstalledVersion()
-        required = installedVersion < 1018L
+        required = installedVersion < 1020L
         if (!required) {
             Toast.makeText(context, "Virtual helper is up to date", Toast.LENGTH_SHORT).show()
         } else {
@@ -493,8 +493,8 @@ fun HelperUpdatePrompt() {
     LaunchedEffect(Unit) {
         installedVersion = readInstalledVersion()
         // Always check at app launch, not only after entering the app dashboard.
-        required = installedVersion < 1018L
-        MoonApplication.recordDiagnostic("Helper package version check: package=${BuildConfig.ASSIST_PACKAGE}, installedVersion=$installedVersion, required=$required, targetVersion=1018")
+        required = installedVersion < 1020L
+        MoonApplication.recordDiagnostic("Helper package version check: package=${BuildConfig.ASSIST_PACKAGE}, installedVersion=$installedVersion, required=$required, targetVersion=1020")
     }
 
     if (required) {
@@ -502,7 +502,7 @@ fun HelperUpdatePrompt() {
             onDismissRequest = { },
             title = { Text("Virtual helper update required") },
             text = {
-                Text(if (installedVersion == 0L) "The TrispyCheats virtual helper is not installed. Install version 1.0.18 to enable the virtual app runtime." else "The installed virtual helper is version $installedVersion. Update to version 1.0.18 to continue.")
+                Text(if (installedVersion == 0L) "The TrispyCheats virtual helper is not installed. Install version 1.0.20 to enable the virtual app runtime." else "The installed virtual helper is version $installedVersion. Update to version 1.0.20 to continue.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -939,22 +939,42 @@ private fun virtualActivitySummary(packageInfo: PackageInfo?): String {
     }
 }
 
+private fun waitForVirtualApp(packageName: String, spaceId: Int, timeoutMs: Long): Boolean {
+    val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+    do {
+        try {
+            if (HackApi.hasAnyRunningActivity(spaceId, packageName)) return true
+        } catch (error: Throwable) {
+            MoonApplication.recordDiagnostic("Running-activity poll failed for $packageName in space $spaceId: $error")
+            return false
+        }
+        try {
+            Thread.sleep(650)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        }
+    } while (android.os.SystemClock.elapsedRealtime() < deadline)
+    return false
+}
+
 var startApp: (ApkInfo)->Unit = { apkInfo ->
     val appContext = MoonApplication.INSTANCE()
     try {
         val pkg = apkInfo.pkgName
+        val launchSpace = userSpace
         val installed = try {
-            HackApi.getInstalledPackages(0, userSpace)?.contains(pkg) == true
+            HackApi.getInstalledPackages(0, launchSpace)?.contains(pkg) == true
         } catch (e: Exception) {
-            Log.e(TAG, "Virtual package check failed for $pkg in space $userSpace", e)
-            MoonApplication.recordDiagnostic("Package check failed for $pkg in space $userSpace: $e")
+            Log.e(TAG, "Virtual package check failed for $pkg in space $launchSpace", e)
+            MoonApplication.recordDiagnostic("Package check failed for $pkg in space $launchSpace: $e")
             false
         }
 
-        MoonApplication.recordDiagnostic("Launch request: package=$pkg space=$userSpace virtualInstalled=$installed")
+        MoonApplication.recordDiagnostic("Launch request: package=$pkg space=$launchSpace virtualInstalled=$installed")
 
         if (!installed) {
-            Toast.makeText(appContext, "$pkg is not installed in Space $userSpace. Add it again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(appContext, "$pkg is not installed in Space $launchSpace. Add it again.", Toast.LENGTH_LONG).show()
         } else {
             val hostIntent = try {
                 appContext.packageManager.getLaunchIntentForPackage(pkg)
@@ -964,14 +984,14 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             }
 
             var virtualIntent = try {
-                HackApi.getLaunchIntentForPackage(pkg, userSpace)
+                HackApi.getLaunchIntentForPackage(pkg, launchSpace)
             } catch (e: Exception) {
                 Log.w(TAG, "Virtual launch-intent lookup failed for $pkg", e)
                 null
             }
 
             var virtualInfo = try {
-                HackApi.getPackageInfo(pkg, userSpace, android.content.pm.PackageManager.GET_ACTIVITIES)
+                HackApi.getPackageInfo(pkg, launchSpace, android.content.pm.PackageManager.GET_ACTIVITIES)
             } catch (e: Exception) {
                 Log.w(TAG, "Virtual package info lookup failed for $pkg", e)
                 null
@@ -980,7 +1000,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             val targetComponent = hostIntent?.component
             var virtualTargetActivity = try {
                 if (targetComponent != null) HackApi.getActivityInfo(
-                    targetComponent, 0, userSpace
+                    targetComponent, 0, launchSpace
                 ) else null
             } catch (e: Exception) {
                 Log.w(TAG, "Virtual activity lookup failed for $targetComponent", e)
@@ -1005,15 +1025,15 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             // Repair only when the target activity is genuinely absent from the virtual registry.
             if (hostIntent != null && virtualTargetActivity == null) {
                 try {
-                    val repairResult = repairVirtualPackageFromHost(appContext, pkg, userSpace)
+                    val repairResult = repairVirtualPackageFromHost(appContext, pkg, launchSpace)
                     MoonApplication.recordDiagnostic("Full APK-set repair returned $repairResult for $pkg")
                     if (repairResult == INSTALL_SUCCEEDED || repairResult == INSTALL_FAILED_ALREADY_EXISTS) {
-                        virtualIntent = HackApi.getLaunchIntentForPackage(pkg, userSpace)
+                        virtualIntent = HackApi.getLaunchIntentForPackage(pkg, launchSpace)
                         virtualInfo = HackApi.getPackageInfo(
-                            pkg, userSpace, android.content.pm.PackageManager.GET_ACTIVITIES
+                            pkg, launchSpace, android.content.pm.PackageManager.GET_ACTIVITIES
                         )
                         virtualTargetActivity = try {
-                            targetComponent?.let { HackApi.getActivityInfo(it, 0, userSpace) }
+                            targetComponent?.let { HackApi.getActivityInfo(it, 0, launchSpace) }
                         } catch (e: Exception) {
                             null
                         }
@@ -1035,7 +1055,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
 
             // OpenSDK's documented launch flow is to pass the host PackageManager
             // launch Intent together with the selected virtual userId. The engine
-            // resolves that app inside userSpace; prefer this contract and use the
+            // resolves that app inside launchSpace; prefer this contract and use the
             // virtual-only Intent only when the host has no launcher Intent.
             val virtualComponent = virtualTargetActivity?.let { activity ->
                 android.content.ComponentName(activity.packageName, activity.name)
@@ -1061,18 +1081,18 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                     else -> "registered-virtual-activity"
                 }
                 MoonApplication.recordDiagnostic(
-                    "Starting $pkg in space $userSpace via $component; source=$launchSource; " +
+                    "Starting $pkg in space $launchSpace via $component; source=$launchSource; " +
                         "action=${launchIntent.action}; categories=${launchIntent.categories}"
                 )
 
-                var startRet = HackApi.startActivity(launchIntent, userSpace)
-                MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $userSpace")
+                var startRet = HackApi.startActivity(launchIntent, launchSpace)
+                MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $launchSpace")
                 if (startRet == -92 && virtualTargetActivity != null) {
                     // A registered component can still fail if its virtual package
                     // runtime metadata is stale. Refresh from Android's installed
                     // package record once, without creating another staging copy.
                     val refreshResult = try {
-                        repairVirtualPackageFromHost(appContext, pkg, userSpace)
+                        repairVirtualPackageFromHost(appContext, pkg, launchSpace)
                     } catch (refreshError: Throwable) {
                         MoonApplication.recordDiagnostic("Post -92 host refresh failed for $pkg: $refreshError")
                         -100
@@ -1080,7 +1100,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                     MoonApplication.recordDiagnostic("Post -92 direct host refresh returned $refreshResult for $pkg")
                     if (refreshResult == INSTALL_SUCCEEDED || refreshResult == INSTALL_FAILED_ALREADY_EXISTS) {
                         val refreshedActivity = try {
-                            targetComponent?.let { HackApi.getActivityInfo(it, 0, userSpace) }
+                            targetComponent?.let { HackApi.getActivityInfo(it, 0, launchSpace) }
                         } catch (refreshError: Throwable) {
                             MoonApplication.recordDiagnostic("ActivityInfo lookup after -92 refresh failed for $pkg: $refreshError")
                             null
@@ -1093,43 +1113,63 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                             .setComponent(refreshedComponent)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                         MoonApplication.recordDiagnostic("Retrying $pkg after virtual package refresh via ${refreshedComponent.flattenToShortString()}")
-                        startRet = HackApi.startActivity(refreshedIntent, userSpace)
+                        startRet = HackApi.startActivity(refreshedIntent, launchSpace)
                         MoonApplication.recordDiagnostic("Refreshed explicit launch returned $startRet for $pkg")
                     }
                 }
+                var packageStartAttempted = false
                 if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
+                    packageStartAttempted = true
                     // Some older engine builds resolve a package entry point more
                     // reliably than a custom Activity Intent. This is still routed
                     // through the requested virtual space by OpenSDK.
                     val packageStart = try {
-                        HackApi.startPackage(pkg, userSpace)
+                        HackApi.startPackage(pkg, launchSpace)
                     } catch (fallbackError: Throwable) {
                         MoonApplication.recordDiagnostic("Package-level launch fallback threw for $pkg: $fallbackError")
                         false
                     }
                     MoonApplication.recordDiagnostic(
-                        "Package-level launch fallback returned $packageStart for $pkg in space $userSpace"
+                        "Package-level launch fallback returned $packageStart for $pkg in space $launchSpace"
                     )
                     if (packageStart) startRet = START_SUCCESS
                 }
                 if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
                     MoonApplication.recordDiagnostic("Engine accepted launch request for $pkg: result=$startRet")
                     Thread {
-                        try {
-                            Thread.sleep(2500)
-                            val running = HackApi.hasAnyRunningActivity(userSpace, pkg)
-                            MoonApplication.recordDiagnostic("Post-launch activity check for $pkg in space $userSpace: running=$running")
-                            if (!running) {
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    Toast.makeText(
-                                        appContext,
-                                        "$pkg was accepted by the engine but no running activity was detected. See Crash Logs.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
+                        var running = waitForVirtualApp(pkg, launchSpace, 10000L)
+                        if (!running && !packageStartAttempted) {
+                            packageStartAttempted = true
+                            val packageStart = try {
+                                HackApi.startPackage(pkg, launchSpace)
+                            } catch (fallbackError: Throwable) {
+                                MoonApplication.recordDiagnostic("Delayed package-level launch fallback threw for $pkg: $fallbackError")
+                                false
                             }
-                        } catch (checkError: Throwable) {
-                            MoonApplication.recordDiagnostic("Post-launch check failed for $pkg: $checkError")
+                            MoonApplication.recordDiagnostic("Delayed package-level fallback returned $packageStart for $pkg in space $launchSpace")
+                            if (packageStart) running = waitForVirtualApp(pkg, launchSpace, 8000L)
+                        }
+                        if (!running && virtualComponent != null) {
+                            val explicitIntent = Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_LAUNCHER)
+                                .setComponent(virtualComponent)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                            val explicitResult = try {
+                                HackApi.startActivity(explicitIntent, launchSpace)
+                            } catch (retryError: Throwable) {
+                                MoonApplication.recordDiagnostic("Explicit launcher retry threw for $pkg: $retryError")
+                                -100
+                            }
+                            MoonApplication.recordDiagnostic("Explicit launcher retry returned $explicitResult for $pkg in space $launchSpace")
+                            if (explicitResult == START_SUCCESS || explicitResult == 2 || explicitResult == 3) {
+                                running = waitForVirtualApp(pkg, launchSpace, 8000L)
+                            }
+                        }
+                        MoonApplication.recordDiagnostic("Final post-launch activity check for $pkg in space $launchSpace: running=$running")
+                        if (!running) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                Toast.makeText(appContext, "$pkg still has no confirmed running activity after launch retries. See Crash Logs.", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }.start()
                 } else {
@@ -1138,7 +1178,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                     } catch (e: Throwable) {
                         "unavailable (${e.message})"
                     }
-                    val message = "Virtual launch failed: package=$pkg space=$userSpace result=$startRet " +
+                    val message = "Virtual launch failed: package=$pkg space=$launchSpace result=$startRet " +
                         "hostComponent=${hostIntent?.component}; " +
                         "virtualActivities=${virtualActivitySummary(virtualInfo)}; runtime=$runtime"
                     Log.e(TAG, message)
