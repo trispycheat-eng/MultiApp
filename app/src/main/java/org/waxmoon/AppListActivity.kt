@@ -97,8 +97,6 @@ const val INSTALL_FAILED_INVALID_URI = -3
 
 const val START_SUCCESS = 0
 
-const val MENU_ENABLE_GP = 0
-const val MENU_OPEN_GP = 1
 
 val TAG = AppListActivity::class.simpleName
 var reduceUiMotion by mutableStateOf(false)
@@ -504,7 +502,7 @@ fun HelperUpdatePrompt() {
             onDismissRequest = { },
             title = { Text("Virtual helper update required") },
             text = {
-                Text(if (installedVersion == 0L) "The virtual helper is not installed. Install version 1.0.18 to enable the helper runtime and remove the legacy WaxMoon launcher redirect." else "The installed helper is version $installedVersion. Update to version 1.0.18 to remove the legacy WaxMoon launcher redirect.")
+                Text(if (installedVersion == 0L) "The TrispyCheats virtual helper is not installed. Install version 1.0.18 to enable the virtual app runtime." else "The installed virtual helper is version $installedVersion. Update to version 1.0.18 to continue.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -1008,12 +1006,15 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                 }
             }
 
-            // Never send an unverified host intent into the virtual engine. That
-            // fallback can escape the selected space and land in external handlers.
+            // OpenSDK's documented launch flow is to pass the host PackageManager
+            // launch Intent together with the selected virtual userId. The engine
+            // resolves that app inside userSpace; prefer this contract and use the
+            // virtual-only Intent only when the host has no launcher Intent.
             val virtualComponent = virtualTargetActivity?.let { activity ->
                 android.content.ComponentName(activity.packageName, activity.name)
             }
-            val launchIntent = virtualIntent
+            val launchIntent = hostIntent
+                ?: virtualIntent
                 ?: virtualComponent?.let { component ->
                     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                         .setComponent(component)
@@ -1027,9 +1028,18 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             } else {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 val component = launchIntent.component?.flattenToShortString() ?: "implicit"
-                MoonApplication.recordDiagnostic("Starting $pkg in space $userSpace via $component")
+                val launchSource = when {
+                    hostIntent != null && launchIntent.component == hostIntent.component -> "host-package-manager"
+                    virtualIntent != null && launchIntent.component == virtualIntent.component -> "virtual-package-manager"
+                    else -> "registered-virtual-activity"
+                }
+                MoonApplication.recordDiagnostic(
+                    "Starting $pkg in space $userSpace via $component; source=$launchSource; " +
+                        "action=${launchIntent.action}; categories=${launchIntent.categories}"
+                )
 
                 var startRet = HackApi.startActivity(launchIntent, userSpace)
+                MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $userSpace")
                 if (startRet == -92 && virtualTargetActivity != null) {
                     // A registered component can still fail if its virtual package
                     // runtime metadata is stale. Refresh from Android's installed
@@ -1057,7 +1067,23 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                         MoonApplication.recordDiagnostic("Retrying $pkg after virtual package refresh via ${refreshedComponent.flattenToShortString()}")
                         startRet = HackApi.startActivity(refreshedIntent, userSpace)
+                        MoonApplication.recordDiagnostic("Refreshed explicit launch returned $startRet for $pkg")
                     }
+                }
+                if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
+                    // Some older engine builds resolve a package entry point more
+                    // reliably than a custom Activity Intent. This is still routed
+                    // through the requested virtual space by OpenSDK.
+                    val packageStart = try {
+                        HackApi.startPackage(pkg, userSpace)
+                    } catch (fallbackError: Throwable) {
+                        MoonApplication.recordDiagnostic("Package-level launch fallback threw for $pkg: $fallbackError")
+                        false
+                    }
+                    MoonApplication.recordDiagnostic(
+                        "Package-level launch fallback returned $packageStart for $pkg in space $userSpace"
+                    )
+                    if (packageStart) startRet = START_SUCCESS
                 }
                 if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
                     MoonApplication.recordDiagnostic("Engine accepted launch request for $pkg: result=$startRet")
