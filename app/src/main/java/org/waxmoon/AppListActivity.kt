@@ -266,6 +266,7 @@ fun HellLoginScreen(onSuccess: () -> Unit) {
 
 @Composable
 fun MyAppBar() {
+    val context = LocalContext.current
     var userId by rememberSaveable { mutableStateOf(userSpace) }
     var menuExpand = remember { mutableStateOf(false) }
     var menus = listOf(stringResource(R.string.menu_enable_gp), stringResource(R.string.menu_open_gp))
@@ -319,7 +320,7 @@ fun MyAppBar() {
                 DropdownMenuItem(onClick = {
                     menuExpand.value = false
                     val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheat"))
-                    LocalContext.current.startActivity(telegram)
+                    context.startActivity(telegram)
                 }) {
                     Text("Telegram: @TrispyCheat")
                 }
