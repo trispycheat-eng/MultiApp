@@ -695,6 +695,65 @@ var install: (ApkInfo)->Int = { apkInfo ->
     ret
 }
 
+private fun repairVirtualPackageFromHost(context: Context, packageName: String, spaceId: Int): Int {
+    val hostInfo = context.packageManager.getPackageInfo(
+        packageName,
+        android.content.pm.PackageManager.GET_ACTIVITIES
+    )
+    val appInfo = hostInfo.applicationInfo
+    val sourcePaths = linkedSetOf<String>()
+    appInfo.sourceDir?.takeIf { it.isNotBlank() }?.let { sourcePaths.add(it) }
+    appInfo.splitSourceDirs?.filter { it.isNotBlank() }?.forEach { sourcePaths.add(it) }
+
+    if (sourcePaths.isEmpty()) {
+        MoonApplication.recordDiagnostic("Repair skipped for $packageName: host APK paths are empty")
+        return -98
+    }
+
+    val sources = sourcePaths.map { File(it) }
+    val missing = sources.filter { !it.isFile || it.length() <= 0L }
+    if (missing.isNotEmpty()) {
+        MoonApplication.recordDiagnostic("Repair failed for $packageName: missing APK files: ${missing.joinToString()}")
+        return -99
+    }
+
+    val totalBytes = sources.sumOf { it.length() }
+    val repairRoot = File(context.filesDir, "virtual-apk-repair")
+    if (repairRoot.usableSpace < totalBytes + 32L * 1024L * 1024L) {
+        MoonApplication.recordDiagnostic("Repair skipped for $packageName: not enough free internal storage; need $totalBytes bytes")
+        return -97
+    }
+
+    val packageDir = File(repairRoot, packageName)
+    if (packageDir.exists() && !packageDir.deleteRecursively()) {
+        MoonApplication.recordDiagnostic("Repair failed for $packageName: could not clear old staging files")
+        return -96
+    }
+    if (!packageDir.mkdirs() && !packageDir.isDirectory) {
+        MoonApplication.recordDiagnostic("Repair failed for $packageName: could not create staging directory")
+        return -95
+    }
+
+    sources.forEach { source ->
+        source.copyTo(File(packageDir, source.name), overwrite = true)
+    }
+
+    MoonApplication.recordDiagnostic(
+        "Repairing $packageName in space $spaceId from ${sources.size} APK file(s), " +
+            "hostActivities=${hostInfo.activities?.joinToString { it.name } ?: "none"}, " +
+            "splitNames=${hostInfo.splitNames?.joinToString() ?: "none"}"
+    )
+
+    return HackApi.installApkFiles(packageDir.absolutePath, spaceId, true)
+}
+
+private fun virtualActivitySummary(packageInfo: PackageInfo?): String {
+    val activities = packageInfo?.activities
+    return if (activities.isNullOrEmpty()) "none" else activities.joinToString { activity ->
+        "${activity.name}[enabled=${activity.enabled},exported=${activity.exported}]"
+    }
+}
+
 var startApp: (ApkInfo)->Unit = { apkInfo ->
     val appContext = MoonApplication.INSTANCE()
     try {
@@ -712,41 +771,108 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
         if (!installed) {
             Toast.makeText(appContext, "$pkg is not installed in Space $userSpace. Add it again.", Toast.LENGTH_LONG).show()
         } else {
-            // Match WaxMoon's documented flow: resolve from the host package manager
-            // and pass that intent to the virtual engine. Retry with its resolver only
-            // when it produces a different component.
             val hostIntent = try {
                 appContext.packageManager.getLaunchIntentForPackage(pkg)
             } catch (e: Exception) {
                 Log.w(TAG, "Host launch-intent lookup failed for $pkg", e)
                 null
             }
-            val virtualIntent = try {
+
+            var virtualIntent = try {
                 HackApi.getLaunchIntentForPackage(pkg, userSpace)
             } catch (e: Exception) {
                 Log.w(TAG, "Virtual launch-intent lookup failed for $pkg", e)
                 null
             }
 
-            val launchIntent = hostIntent ?: virtualIntent
+            var virtualInfo = try {
+                HackApi.getPackageInfo(pkg, userSpace, android.content.pm.PackageManager.GET_ACTIVITIES)
+            } catch (e: Exception) {
+                Log.w(TAG, "Virtual package info lookup failed for $pkg", e)
+                null
+            }
+
+            val targetComponent = hostIntent?.component
+            var virtualTargetActivity = try {
+                if (targetComponent != null) HackApi.getActivityInfo(
+                    targetComponent, 0, userSpace
+                ) else null
+            } catch (e: Exception) {
+                Log.w(TAG, "Virtual activity lookup failed for $targetComponent", e)
+                null
+            }
+
+            MoonApplication.recordDiagnostic(
+                "Activity registry for $pkg: hostComponent=${targetComponent?.flattenToShortString() ?: "none"}; " +
+                    "virtualLaunch=${virtualIntent?.component?.flattenToShortString() ?: "none"}; " +
+                    "virtualActivities=${virtualActivitySummary(virtualInfo)}; " +
+                    "virtualTargetFound=${virtualTargetActivity != null}"
+            )
+
+            // A package can appear in getInstalledPackages even when its activity
+            // records are missing (common with split APK installs). Reinstall the
+            // full host APK set into this virtual space before trying to launch it.
+            if (hostIntent != null && (virtualIntent == null || virtualTargetActivity == null)) {
+                try {
+                    val repairResult = repairVirtualPackageFromHost(appContext, pkg, userSpace)
+                    MoonApplication.recordDiagnostic("Full APK-set repair returned $repairResult for $pkg")
+                    if (repairResult == INSTALL_SUCCEEDED || repairResult == INSTALL_FAILED_ALREADY_EXISTS) {
+                        virtualIntent = HackApi.getLaunchIntentForPackage(pkg, userSpace)
+                        virtualInfo = HackApi.getPackageInfo(
+                            pkg, userSpace, android.content.pm.PackageManager.GET_ACTIVITIES
+                        )
+                        virtualTargetActivity = try {
+                            targetComponent?.let { HackApi.getActivityInfo(it, 0, userSpace) }
+                        } catch (e: Exception) {
+                            null
+                        }
+                        MoonApplication.recordDiagnostic(
+                            "After repair $pkg: virtualLaunch=${virtualIntent?.component?.flattenToShortString() ?: "none"}; " +
+                                "virtualActivities=${virtualActivitySummary(virtualInfo)}; " +
+                                "virtualTargetFound=${virtualTargetActivity != null}"
+                        )
+                    } else {
+                        MoonApplication.recordDiagnostic(
+                            "Full APK-set repair did not complete for $pkg (result=$repairResult)"
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Full APK-set repair failed for $pkg", e)
+                    MoonApplication.recordDiagnostic("Full APK-set repair exception for $pkg: $e")
+                }
+            }
+
+            // Prefer the virtual package manager's resolved activity. Use the host
+            // activity only as an explicit component fallback inside the engine.
+            val launchIntent = virtualIntent ?: hostIntent?.let { original ->
+                Intent(original).apply {
+                    component = original.component
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            }
+
             if (launchIntent == null) {
-                val message = "No launcher activity for $pkg (hostIntent=false, virtualIntent=false)"
+                val message = "No launcher activity found for $pkg after virtual package repair"
                 Log.e(TAG, message)
                 MoonApplication.recordDiagnostic(message)
-                Toast.makeText(appContext, "No launcher activity found for $pkg. Re-add the installed app.", Toast.LENGTH_LONG).show()
+                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
             } else {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 val component = launchIntent.component?.flattenToShortString() ?: "implicit"
-                MoonApplication.recordDiagnostic("Starting $pkg in space $userSpace via $component; hostIntent=${hostIntent != null}; virtualIntent=${virtualIntent != null}")
+                MoonApplication.recordDiagnostic("Starting $pkg in space $userSpace via $component")
 
                 var startRet = HackApi.startActivity(launchIntent, userSpace)
-                if (startRet != START_SUCCESS && startRet != 2 && startRet != 3 &&
-                    hostIntent != null && virtualIntent != null &&
-                    hostIntent.component != virtualIntent.component) {
-                    virtualIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                    val fallbackComponent = virtualIntent.component?.flattenToShortString() ?: "implicit"
-                    MoonApplication.recordDiagnostic("Primary launch returned $startRet; retrying virtual-resolved component $fallbackComponent")
-                    startRet = HackApi.startActivity(virtualIntent, userSpace)
+                if (startRet == -92) {
+                    // Legacy package-level launch is retained as a fallback for older
+                    // engine builds when the ActivityInfo resolver reports CLASS_NOT_FOUND.
+                    val packageStart = try {
+                        HackApi.startPackage(pkg, userSpace)
+                    } catch (e: Exception) {
+                        MoonApplication.recordDiagnostic("Legacy package start threw for $pkg: $e")
+                        false
+                    }
+                    MoonApplication.recordDiagnostic("Legacy startPackage fallback for $pkg returned $packageStart")
+                    if (packageStart) startRet = START_SUCCESS
                 }
 
                 if (startRet == START_SUCCESS || startRet == 2 || startRet == 3) {
@@ -757,10 +883,16 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
                     } catch (e: Throwable) {
                         "unavailable (${e.message})"
                     }
-                    val message = "Virtual launch failed: package=$pkg space=$userSpace result=$startRet runtime=$runtime"
+                    val message = "Virtual launch failed: package=$pkg space=$userSpace result=$startRet " +
+                        "(Android START_CLASS_NOT_FOUND when -92); hostComponent=${hostIntent?.component}; " +
+                        "virtualActivities=${virtualActivitySummary(virtualInfo)}; runtime=$runtime"
                     Log.e(TAG, message)
                     MoonApplication.recordDiagnostic(message)
-                    Toast.makeText(appContext, "Virtual launch failed ($startRet). Open Crash Logs for engine details.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        appContext,
+                        "Virtual activity missing ($startRet). Check Crash Logs for repair details.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
