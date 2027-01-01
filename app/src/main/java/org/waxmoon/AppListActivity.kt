@@ -684,6 +684,7 @@ var startApp: (ApkInfo)->Unit = { apkInfo ->
             Toast.makeText(appContext, "Open failed ($startRet). Check Crash Logs.", Toast.LENGTH_LONG).show()
         }
         }
+        }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
         Toast.makeText(appContext, "Open failed: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
