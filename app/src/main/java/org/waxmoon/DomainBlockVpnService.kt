@@ -87,9 +87,14 @@ app-measurement.com
     private fun startFiltering() {
         if (running) return
         createNotificationChannel()
+        val notificationBuilder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
         startForeground(
             NOTIFICATION_ID,
-            Notification.Builder(this, CHANNEL_ID)
+            notificationBuilder
                 .setContentTitle("TrispyCheats Domain Blocker")
                 .setContentText("Filtering DNS requests on this device")
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
@@ -180,7 +185,7 @@ app-measurement.com
             forwardDns(dnsQuery) ?: buildDnsError(dnsQuery, 2) // SERVFAIL
         }
 
-        return buildIpv4UdpResponse(packet, packetLength, ipHeaderLength, sourcePort, dnsResponse)
+        return buildIpv4UdpResponse(packet, ipHeaderLength, sourcePort, dnsResponse)
     }
 
     private fun forwardDns(query: ByteArray): ByteArray? {
@@ -237,7 +242,6 @@ app-measurement.com
 
     private fun buildIpv4UdpResponse(
         request: ByteArray,
-        requestLength: Int,
         ipHeaderLength: Int,
         clientPort: Int,
         dnsPayload: ByteArray
