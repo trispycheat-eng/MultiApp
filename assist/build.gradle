@@ -34,8 +34,9 @@ android {
 }
 
 // Copy the freshly built helper APK into the host app before it is packaged.
-tasks.named('assembleRelease').configure {
-    doLast {
+afterEvaluate {
+    tasks.named('assembleRelease').configure {
+        doLast {
         FileTree apks = fileTree(dir: "${buildDir}/outputs/apk/release", include: ['*.apk'])
         apks.each { File file ->
             if (file.name.endsWith('unaligned.apk')) {
@@ -50,6 +51,7 @@ tasks.named('assembleRelease').configure {
                     rename(file.name, 'assist.apk')
                 }
             }
+        }
         }
     }
 }
