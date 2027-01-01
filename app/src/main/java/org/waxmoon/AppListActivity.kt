@@ -298,6 +298,37 @@ fun AppLayout() {
 }
 
 @Composable
+fun MyAppBar() {
+    val context = LocalContext.current
+    var userId by rememberSaveable { mutableStateOf(userSpace) }
+    var expanded by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = { Text("MultiApp", color = Color(0xFF202124)) },
+        backgroundColor = Color.White.copy(alpha = 0.92f),
+        actions = {
+            IconButton(onClick = { if (userId > 0) { userSpace--; userId = userSpace } }) {
+                Icon(Icons.Filled.ArrowLeft, contentDescription = "Previous space", tint = Color.DarkGray)
+            }
+            Text("Space $userId", color = Color.DarkGray)
+            IconButton(onClick = { userSpace++; userId = userSpace }) {
+                Icon(Icons.Filled.ArrowRight, contentDescription = "Next space", tint = Color.DarkGray)
+            }
+            IconButton(onClick = { expanded = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.DarkGray)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(onClick = { expanded = false; clickMenu(MENU_ENABLE_GP) }) { Text("Enable Google Play") }
+                DropdownMenuItem(onClick = { expanded = false; clickMenu(MENU_OPEN_GP) }) { Text("Open Google Play") }
+                DropdownMenuItem(onClick = {
+                    expanded = false
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats")))
+                }) { Text("Telegram: @TrispyCheats") }
+            }
+        }
+    )
+}
+
+@Composable
 fun AppDashboard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val apps = remember { mutableStateListOf<ApkInfo>() }
