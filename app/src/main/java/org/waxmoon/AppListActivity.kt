@@ -83,6 +83,7 @@ const val MENU_ENABLE_GP = 0
 const val MENU_OPEN_GP = 1
 
 val TAG = AppListActivity::class.simpleName
+var reduceUiMotion by mutableStateOf(false)
 var userSpace by mutableStateOf(0)
 var dialogState = mutableStateOf(Any())
 
@@ -177,6 +178,10 @@ fun AssistInstallDialog() {
 
 @Composable
 fun AnimatedWhiteWavesBackground() {
+    if (reduceUiMotion) {
+        Canvas(modifier = Modifier.fillMaxSize()) { drawRect(Color(0xFFF8FAFF)) }
+        return
+    }
     val transition = rememberInfiniteTransition()
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -299,12 +304,13 @@ fun AppLayout() {
 
 @Composable
 fun MyAppBar() {
-    val context = LocalContext.current
     var userId by rememberSaveable { mutableStateOf(userSpace) }
     var expanded by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf("") }
+    val context = LocalContext.current
     TopAppBar(
         title = { Text("MultiApp", color = Color(0xFF202124)) },
-        backgroundColor = Color.White.copy(alpha = 0.92f),
+        backgroundColor = Color.White.copy(alpha = 0.96f),
         actions = {
             IconButton(onClick = { if (userId > 0) { userSpace--; userId = userSpace } }) {
                 Icon(Icons.Filled.ArrowLeft, contentDescription = "Previous space", tint = Color.DarkGray)
@@ -317,8 +323,10 @@ fun MyAppBar() {
                 Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.DarkGray)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(onClick = { expanded = false; clickMenu(MENU_ENABLE_GP) }) { Text("Enable Google Play") }
-                DropdownMenuItem(onClick = { expanded = false; clickMenu(MENU_OPEN_GP) }) { Text("Open Google Play") }
+                DropdownMenuItem(onClick = { expanded = false; panel = "settings" }) { Text("Settings") }
+                DropdownMenuItem(onClick = { expanded = false; panel = "logs" }) { Text("Crash Logs") }
+                DropdownMenuItem(onClick = { expanded = false; panel = "about" }) { Text("About Me") }
+                DropdownMenuItem(onClick = { expanded = false; panel = "faq" }) { Text("FAQ") }
                 DropdownMenuItem(onClick = {
                     expanded = false
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats")))
@@ -326,6 +334,69 @@ fun MyAppBar() {
             }
         }
     )
+    if (panel == "settings") {
+        AlertDialog(
+            onDismissRequest = { panel = "" },
+            title = { Text("Settings") },
+            text = {
+                Column {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Performance mode", fontWeight = FontWeight.Bold)
+                            Text("Reduces MultiApp background animation and UI work. It cannot force extra FPS inside games.", style = MaterialTheme.typography.caption)
+                        }
+                        Switch(checked = reduceUiMotion, onCheckedChange = { reduceUiMotion = it })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("For device-level gaming performance, use your phone's built-in game mode and close unused apps.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { panel = "" }) { Text("DONE") } }
+        )
+    }
+    if (panel == "about") {
+        AlertDialog(
+            onDismissRequest = { panel = "" },
+            title = { Text("About the Developer") },
+            text = { Text("TrispyCheats\nIndependent Android app developer and coder. Building and improving mobile tools with a focus on simple design and useful features.\n\nTelegram: @TrispyCheats\nhttps://t.me/TrispyCheats") },
+            confirmButton = { TextButton(onClick = { panel = "" }) { Text("CLOSE") } }
+        )
+    }
+    if (panel == "faq") {
+        AlertDialog(
+            onDismissRequest = { panel = "" },
+            title = { Text("FAQ") },
+            text = {
+                Column {
+                    Text("Q: Why does an app fail to open?\nA: Some apps rely on services or features that a virtual space may not support. Check Crash Logs and try adding the app again.")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Q: Does Performance mode boost game FPS?\nA: It reduces MultiApp UI animation only. Game FPS depends on the phone, game and virtualisation overhead.")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Q: Where can I get help?\nA: Visit the TrispyCheats Telegram channel.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { panel = "" }) { Text("CLOSE") } }
+        )
+    }
+    if (panel == "logs") {
+        val logFile = File(context.filesDir, "multapp-crash.log")
+        val logText = remember(panel) {
+            try { if (logFile.exists()) logFile.readText().takeLast(12000) else "No crash logs recorded yet." }
+            catch (e: Exception) { "Could not read crash log: ${e.message}" }
+        }
+        AlertDialog(
+            onDismissRequest = { panel = "" },
+            title = { Text("Crash Logs") },
+            text = { Text(logText, style = MaterialTheme.typography.caption) },
+            confirmButton = {
+                TextButton(onClick = {
+                    try { if (logFile.exists()) logFile.writeText("") } catch (_: Exception) { }
+                    panel = ""
+                }) { Text("CLEAR") }
+                TextButton(onClick = { panel = "" }) { Text("CLOSE") }
+            }
+        )
+    }
 }
 
 @Composable
