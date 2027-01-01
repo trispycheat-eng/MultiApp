@@ -17,10 +17,12 @@ import java.net.IDN
 import java.util.Locale
 
 /**
- * Lightweight DNS-only local VPN.
+ * Lightweight DNS-focused local VPN.
  *
- * Only DNS packets addressed to the private DNS endpoint are routed through this
- * TUN interface. Other device traffic is left on the normal network connection.
+ * Android DNS traffic and selected well-known public DNS resolver IPs are routed
+ * through this TUN interface. UDP/53 queries are inspected and forwarded or blocked;
+ * packets to the captured resolver IPs on other ports are intentionally dropped.
+ * General traffic to other destinations remains on the normal network connection.
  */
 class DomainBlockVpnService : VpnService() {
     companion object {
