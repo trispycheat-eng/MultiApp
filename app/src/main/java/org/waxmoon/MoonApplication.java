@@ -2,10 +2,19 @@ package org.waxmoon;
 
 import android.app.Application;
 import android.content.Context;
+import android.os.Build;
+import android.text.TextUtils;
+import android.util.Log;
 
 import com.hack.Slog;
 import com.hack.opensdk.HackApi;
 import com.hack.opensdk.HackApplication;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
 
 public class MoonApplication extends HackApplication {
 
@@ -13,8 +22,56 @@ public class MoonApplication extends HackApplication {
 
     @Override
     protected void attachBaseContext(Context base) {
+        repairEngineCache(base);
         super.attachBaseContext(base);
         sInstance = this;
+    }
+
+    private static void repairEngineCache(Context context) {
+        File config = new File(new File(context.getFilesDir(), ".plugin"), "version.json");
+        if (!config.isFile()) return;
+
+        try (FileReader reader = new FileReader(config)) {
+            char[] chars = new char[(int) Math.min(Math.max(config.length(), 1), 8192)];
+            int count = reader.read(chars);
+            JSONObject data = new JSONObject(count > 0 ? new String(chars, 0, count) : "{}");
+            String current = data.optString("current", "");
+            File workspace = TextUtils.isEmpty(current) ? null : new File(current);
+            File engineJar = workspace == null ? null : new File(workspace, "base.apk");
+            File libRoot = workspace == null ? null : new File(workspace, "lib");
+            boolean hasNativeLib = false;
+
+            if (libRoot != null) {
+                for (String abi : Build.SUPPORTED_ABIS) {
+                    File abiDir = new File(libRoot, abi);
+                    File[] libraries = abiDir.listFiles((dir, name) -> name.endsWith(".so"));
+                    if (libraries != null && libraries.length > 0) {
+                        hasNativeLib = true;
+                        break;
+                    }
+                }
+            }
+
+            if (engineJar == null || !engineJar.isFile() || engineJar.length() == 0 || !hasNativeLib) {
+                recordDiagnostic(context, "Virtualization engine cache is incomplete; forcing engine extraction.");
+                config.delete();
+            }
+        } catch (Throwable error) {
+            recordDiagnostic(context, "Virtualization engine cache metadata is invalid; forcing engine extraction: " + error);
+            config.delete();
+        }
+    }
+
+    public static void recordDiagnostic(String message) {
+        MoonApplication app = sInstance;
+        if (app != null) recordDiagnostic(app, message);
+    }
+
+    private static void recordDiagnostic(Context context, String message) {
+        try (FileWriter writer = new FileWriter(new File(context.getFilesDir(), "multapp-crash.log"), true)) {
+            writer.append("\n[").append(new java.util.Date().toString()).append("] ")
+                .append(message).append("\n");
+        } catch (Throwable ignored) { }
     }
 
     @Override
