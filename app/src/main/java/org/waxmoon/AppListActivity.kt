@@ -319,7 +319,7 @@ fun MyAppBar() {
                 }
                 DropdownMenuItem(onClick = {
                     menuExpand.value = false
-                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheatss"))
+                    val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats"))
                     context.startActivity(telegram)
                 }) {
                     Text("Telegram: @TrispyCheats")
@@ -344,8 +344,8 @@ fun MyAppBar() {
                     confirmButton = {
                         TextButton(onClick = {
                             showSponsorAbout = false
-                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheatss"))
-                            LocalContext.current.startActivity(telegram)
+                            val telegram = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/TrispyCheats"))
+                            context.startActivity(telegram)
                         }) {
                             Text("Open Telegram")
                         }
