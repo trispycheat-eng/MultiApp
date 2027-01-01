@@ -15,7 +15,7 @@ REDIRECT_PREFIXES = (
     b"market://details?id=",
 )
 LEGACY_STORE_PACKAGE = b"com.android.vending"
-HOST_APP_PACKAGE = b"org.waxmoon.github32"
+HOST_APP_PACKAGE = b"org.waxmoon.githu32"
 EXPECTED_ABIS = {"arm64-v8a", "armeabi-v7a"}
 
 if len(LEGACY_STORE_PACKAGE) != len(HOST_APP_PACKAGE):
