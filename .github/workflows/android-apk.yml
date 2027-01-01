@@ -23,11 +23,30 @@ jobs:
           distribution: temurin
           java-version: '11'
 
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build debug APK (retry temporary Maven rate limits)
+        shell: bash
+        run: |
+          set +e
+          for attempt in 1 2 3 4; do
+            echo "Build attempt ${attempt}/4"
+            ./gradlew :app:assembleDebug --no-daemon --max-workers=2
+            result=$?
+            if [ "$result" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 30))
+              echo "Gradle failed; waiting ${delay}s before retry."
+              sleep "$delay"
+            fi
+          done
+          exit "$result"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
