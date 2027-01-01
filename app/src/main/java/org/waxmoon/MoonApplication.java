@@ -53,9 +53,10 @@ public class MoonApplication extends HackApplication {
         byte[] playUrl = "https://play.google.com/store/apps/details?id=".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] marketUrl = "market://details?id=".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] legacyStorePackage = ("com.android.vending" + (char) 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] oldRedirectShimPackage = ("org.waxmoon.github3" + (char) 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         for (String abi : Build.SUPPORTED_ABIS) {
             File library = new File(new File(libRoot, abi), "libmultiapp.so");
-            if (containsBytes(library, playUrl) || containsBytes(library, marketUrl) || containsBytes(library, legacyStorePackage)) return true;
+            if (containsBytes(library, playUrl) || containsBytes(library, marketUrl) || containsBytes(library, legacyStorePackage) || containsBytes(library, oldRedirectShimPackage)) return true;
         }
         return false;
     }
@@ -75,7 +76,7 @@ public class MoonApplication extends HackApplication {
             boolean hasNativeLib = false;
             boolean legacyStoreRedirect = hasLegacyStoreRedirect(libRoot);
             if (legacyStoreRedirect) {
-                recordDiagnostic(context, "Cached engine contains a legacy marketplace URL or Play Store intent target; forcing extraction of the redirect-shim engine.");
+                recordDiagnostic(context, "Cached engine contains a legacy marketplace URL or external redirect target; forcing extraction of the single-app redirect engine.");
             }
 
             if (libRoot != null) {
