@@ -499,7 +499,14 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
                         Toast.makeText(context, "Crash logs copied", Toast.LENGTH_SHORT).show()
                     }) { Text("COPY") }
                     TextButton(onClick = {
-                        try { if (logFile.exists()) logFile.writeText("") } catch (_: Exception) { }
+                        try { if (logFile.exists()) logFile.writeText("") } catch (_: Throwable) { }
+                        try {
+                            val helperContext = context.createPackageContext(
+                                BuildConfig.ASSIST_PACKAGE,
+                                Context.CONTEXT_IGNORE_SECURITY
+                            )
+                            File(helperContext.filesDir, "multapp-helper-crash.log").writeText("")
+                        } catch (_: Throwable) { }
                         panel = ""
                     }) { Text("CLEAR") }
                     TextButton(onClick = { panel = "" }) { Text("CLOSE") }
