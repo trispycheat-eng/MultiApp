@@ -8,6 +8,7 @@ public final class StoreRedirectBlockActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        android.util.Log.i("TrispyRedirect", "Consumed neutralized legacy marketplace redirect");
         finish();
     }
 }
