@@ -119,10 +119,37 @@ public class MoonApplication extends HackApplication {
         } catch (Throwable ignored) { }
     }
 
+    private void configureSilentRuntimeNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            android.app.NotificationManager manager =
+                (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            // OpenSDK creates this channel at IMPORTANCE_DEFAULT, which can cause
+            // repeated heads-up banners and vibration when its foreground service restarts.
+            // Recreate our own runtime channel as silent before the SDK starts its service.
+            manager.deleteNotificationChannel("hack_forground_id");
+            android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                "hack_forground_id",
+                "MultiApp background service",
+                android.app.NotificationManager.IMPORTANCE_LOW
+            );
+            channel.enableVibration(false);
+            channel.setVibrationPattern(null);
+            channel.setSound(null, null);
+            channel.enableLights(false);
+            channel.setShowBadge(false);
+            manager.createNotificationChannel(channel);
+        } catch (Throwable error) {
+            recordDiagnostic("Could not configure silent runtime notification channel: " + error);
+        }
+    }
+
     @Override
     public void onCreate() {
-        // Install logging before HackApplication initializes the native runtime.
+        // Install logging and create the silent channel before the SDK starts its service.
         installCrashLogger();
+        configureSilentRuntimeNotificationChannel();
         super.onCreate();
         monitorApplicationEvent();
     }
