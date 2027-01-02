@@ -142,7 +142,7 @@ fun isInstall(info: ApkInfo): Boolean {
     return try {
         val installedInfo = MoonApplication.INSTANCE().packageManager.getPackageInfo(info.getShellPackage(), 0)
         // Force an update of the old helper APK so its obsolete launcher entry is removed.
-        installedInfo.longVersionCode >= 1021L
+        (if (android.os.Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()) >= 1021L
     } catch (e: Exception) {
         false
     }
@@ -467,8 +467,8 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
                     ""
                 }
                 val combined = buildString {
-                    if (mainLog.isNotBlank()) append("===== MAIN APP LOG =====\\n").append(mainLog)
-                    if (helperLog.isNotBlank()) append("\\n===== VIRTUAL HELPER / RUNTIME LOG =====\\n").append(helperLog)
+                    if (mainLog.isNotBlank()) append("===== MAIN APP LOG =====\n").append(mainLog)
+                    if (helperLog.isNotBlank()) append("\n===== VIRTUAL HELPER / RUNTIME LOG =====\n").append(helperLog)
                 }
                 if (combined.isBlank()) "No crash logs recorded yet." else combined.takeLast(16000)
             } catch (e: Throwable) {
@@ -517,7 +517,9 @@ fun HelperUpdatePrompt() {
 
     fun refreshHelperState() {
         installedVersion = try {
-            context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).longVersionCode
+            context.packageManager.getPackageInfo(BuildConfig.ASSIST_PACKAGE, 0).let { info ->
+                if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            }
         } catch (_: Exception) {
             0L
         }
@@ -945,11 +947,23 @@ fun ApkItem(modifier: Modifier = Modifier, apkInfo: ApkInfo) {
 // Google Play shortcut intentionally removed. All app launches must use the selected virtual space.
 
 var uninstall: (ApkInfo)->Int = { apkInfo ->
-    HackApi.uninstallPackage(apkInfo.pkgName, userSpace)
+    try {
+        HackApi.uninstallPackage(apkInfo.pkgName, userSpace)
+    } catch (error: Throwable) {
+        MoonApplication.recordDiagnostic("Uninstall failed for ${apkInfo.pkgName} in space $userSpace: $error")
+        Log.e(TAG, "Virtual uninstall failed for ${apkInfo.pkgName}", error)
+        -10000
+    }
 }
 
 var install: (ApkInfo)->Int = { apkInfo ->
-    val ret = HackApi.installPackageFromHost(apkInfo.pkgName, userSpace, false)
+    val ret = try {
+        HackApi.installPackageFromHost(apkInfo.pkgName, userSpace, false)
+    } catch (error: Throwable) {
+        MoonApplication.recordDiagnostic("Install failed for ${apkInfo.pkgName} in space $userSpace: $error")
+        Log.e(TAG, "Virtual install failed for ${apkInfo.pkgName}", error)
+        -10000
+    }
     when (ret) {
         INSTALL_SUCCEEDED -> Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_success, Toast.LENGTH_SHORT).show()
         INSTALL_FAILED_ALREADY_EXISTS -> Toast.makeText(MoonApplication.INSTANCE(), R.string.toast_already_installed, Toast.LENGTH_SHORT).show()
@@ -1237,7 +1251,7 @@ class ApkInfo constructor(val apkPath: String, val sysInstalled: Boolean) {
         if (pkgInfo != null) {
             pkgInfo.applicationInfo.publicSourceDir
             pkgName = pkgInfo.packageName
-            version = pkgInfo.versionName
+            version = pkgInfo.versionName ?: ""
             val icon = pkgInfo.applicationInfo.loadIcon(pm)
             bitmap = getAppIconCompat(icon)
             sysApp = (pkgInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
@@ -1245,16 +1259,19 @@ class ApkInfo constructor(val apkPath: String, val sysInstalled: Boolean) {
     }
 
     fun valid(): Boolean {
-        return !pkgName.isEmpty() && !version.isEmpty() && !sysApp
+        return pkgName.isNotBlank() && version.isNotBlank() && !sysApp
     }
 
     private fun getAppIconCompat(icon: Drawable) : ImageBitmap {
-        val bitmap = Bitmap.createBitmap(icon.intrinsicWidth, icon.intrinsicHeight, Bitmap.Config.ARGB_8888)
-        val tmpCanvas = Canvas()
-        tmpCanvas.setBitmap(bitmap)
-        icon.setBounds(0, 0, tmpCanvas.width, tmpCanvas.height)
+        // Some launcher icons (notably adaptive/vector wrappers) report -1 dimensions.
+        // Normalize them before creating the bitmap so one malformed icon cannot crash
+        // the app-list rendering path.
+        val width = icon.intrinsicWidth.takeIf { it > 0 } ?: 96
+        val height = icon.intrinsicHeight.takeIf { it > 0 } ?: 96
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val tmpCanvas = Canvas(bitmap)
+        icon.setBounds(0, 0, width, height)
         icon.draw(tmpCanvas)
-        tmpCanvas.setBitmap(null)
         return bitmap.asImageBitmap()
     }
 
