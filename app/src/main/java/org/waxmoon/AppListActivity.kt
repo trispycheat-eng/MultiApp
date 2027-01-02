@@ -142,7 +142,7 @@ fun isInstall(info: ApkInfo): Boolean {
     return try {
         val installedInfo = MoonApplication.INSTANCE().packageManager.getPackageInfo(info.getShellPackage(), 0)
         // Force an update of the old helper APK so its obsolete launcher entry is removed.
-        (if (android.os.Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()) >= 1021L
+        (if (android.os.Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()) >= 1022L
     } catch (e: Exception) {
         false
     }
@@ -530,7 +530,7 @@ fun HelperUpdatePrompt() {
         } catch (_: Exception) {
             0L
         }
-        helperRequired = installedVersion < 1021L
+        helperRequired = installedVersion < 1022L
     }
 
     val installer = rememberLauncherForActivityResult(
