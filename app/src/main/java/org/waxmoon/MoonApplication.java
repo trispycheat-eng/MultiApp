@@ -24,11 +24,15 @@ public class MoonApplication extends HackApplication {
     @Override
     protected void attachBaseContext(Context base) {
         sInstance = this;
+        installCrashLogger(base);
+        configureSilentRuntimeNotificationChannel(base);
         repairEngineCache(base);
         try {
             super.attachBaseContext(base);
         } catch (RuntimeException | Error error) {
-            recordDiagnostic(base, "Virtual engine failed during host attachBaseContext: " + error);
+            java.io.StringWriter trace = new java.io.StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(trace));
+            recordDiagnostic(base, "Virtual engine failed during host attachBaseContext:\n" + trace);
             throw error;
         }
     }
@@ -119,15 +123,14 @@ public class MoonApplication extends HackApplication {
         } catch (Throwable ignored) { }
     }
 
-    private void configureSilentRuntimeNotificationChannel() {
+    private void configureSilentRuntimeNotificationChannel(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         try {
             android.app.NotificationManager manager =
-                (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager == null) return;
-            // OpenSDK creates this channel at IMPORTANCE_DEFAULT, which can cause
-            // repeated heads-up banners and vibration when its foreground service restarts.
-            // Recreate our own runtime channel as silent before the SDK starts its service.
+            // The SDK creates this channel during attachBaseContext. Replace it
+            // before SDK initialization so its first foreground notification is silent.
             manager.deleteNotificationChannel("hack_forground_id");
             android.app.NotificationChannel channel = new android.app.NotificationChannel(
                 "hack_forground_id",
@@ -141,15 +144,14 @@ public class MoonApplication extends HackApplication {
             channel.setShowBadge(false);
             manager.createNotificationChannel(channel);
         } catch (Throwable error) {
-            recordDiagnostic("Could not configure silent runtime notification channel: " + error);
+            java.io.StringWriter trace = new java.io.StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(trace));
+            recordDiagnostic(context, "Could not configure silent runtime notification channel:\n" + trace);
         }
     }
 
     @Override
     public void onCreate() {
-        // Install logging and create the silent channel before the SDK starts its service.
-        installCrashLogger();
-        configureSilentRuntimeNotificationChannel();
         super.onCreate();
         monitorApplicationEvent();
     }
@@ -158,19 +160,16 @@ public class MoonApplication extends HackApplication {
         return sInstance;
     }
 
-    private void installCrashLogger() {
+    private void installCrashLogger(Context context) {
+        final File logFile = new File(context.getFilesDir(), "multapp-crash.log");
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
-            try {
-                java.io.File file = new java.io.File(getFilesDir(), "multapp-crash.log");
-                java.io.FileWriter writer = new java.io.FileWriter(file, true);
+            try (FileWriter writer = new FileWriter(logFile, true)) {
                 writer.append("\n===== CRASH " + new java.util.Date() + " =====\n");
                 writer.append("Thread: " + thread.getName() + "\n");
                 java.io.StringWriter trace = new java.io.StringWriter();
                 error.printStackTrace(new java.io.PrintWriter(trace));
-                writer.append(trace.toString());
-                writer.append("\n");
-                writer.close();
+                writer.append(trace.toString()).append("\n");
             } catch (Throwable ignored) { }
             if (previous != null) previous.uncaughtException(thread, error);
         });
