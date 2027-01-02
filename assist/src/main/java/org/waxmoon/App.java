@@ -18,6 +18,35 @@ public class App extends HackApplication {
         super.attachBaseContext(base);
     }
 
+    @Override
+    public void onCreate() {
+        configureSilentRuntimeNotificationChannel();
+        super.onCreate();
+    }
+
+    private void configureSilentRuntimeNotificationChannel() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return;
+        try {
+            android.app.NotificationManager manager =
+                (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            manager.deleteNotificationChannel("hack_forground_id");
+            android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                "hack_forground_id",
+                "MultiApp background service",
+                android.app.NotificationManager.IMPORTANCE_LOW
+            );
+            channel.enableVibration(false);
+            channel.setVibrationPattern(null);
+            channel.setSound(null, null);
+            channel.enableLights(false);
+            channel.setShowBadge(false);
+            manager.createNotificationChannel(channel);
+        } catch (Throwable error) {
+            Log.w("TrispyHelper", "Could not configure silent runtime notification channel", error);
+        }
+    }
+
     private static void installHelperCrashLogger(Context context) {
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
