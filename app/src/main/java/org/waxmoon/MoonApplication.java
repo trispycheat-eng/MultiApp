@@ -23,9 +23,14 @@ public class MoonApplication extends HackApplication {
 
     @Override
     protected void attachBaseContext(Context base) {
-        repairEngineCache(base);
-        super.attachBaseContext(base);
         sInstance = this;
+        repairEngineCache(base);
+        try {
+            super.attachBaseContext(base);
+        } catch (RuntimeException | Error error) {
+            recordDiagnostic(base, "Virtual engine failed during host attachBaseContext: " + error);
+            throw error;
+        }
     }
 
     private static boolean containsBytes(File file, byte[] marker) {
@@ -116,8 +121,9 @@ public class MoonApplication extends HackApplication {
 
     @Override
     public void onCreate() {
-        super.onCreate();
+        // Install logging before HackApplication initializes the native runtime.
         installCrashLogger();
+        super.onCreate();
         monitorApplicationEvent();
     }
 
