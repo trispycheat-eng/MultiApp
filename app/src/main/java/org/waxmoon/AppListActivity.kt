@@ -100,7 +100,6 @@ const val INSTALL_FAILED_INVALID_APK = -2
 const val INSTALL_FAILED_INVALID_URI = -3
 
 const val START_SUCCESS = 0
-const val REDIRECT_SHIM_PACKAGE = "org.waxmoon.github3"
 private val recentVirtualLaunchRequests = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
 
@@ -140,7 +139,7 @@ fun isInstall(info: ApkInfo): Boolean {
     return try {
         val installedInfo = MoonApplication.INSTANCE().packageManager.getPackageInfo(info.getShellPackage(), 0)
         // Force an update of the old helper APK so its obsolete launcher entry is removed.
-        installedInfo.longVersionCode >= 1020L
+        installedInfo.longVersionCode >= 1021L
     } catch (e: Exception) {
         false
     }
@@ -501,7 +500,7 @@ fun HelperUpdatePrompt() {
         } catch (_: Exception) {
             0L
         }
-        helperRequired = installedVersion < 1020L
+        helperRequired = installedVersion < 1021L
     }
 
     val installer = rememberLauncherForActivityResult(
@@ -1133,56 +1132,46 @@ var startApp: (ApkInfo)->Unit = startApp@{ apkInfo ->
                         "action=${launchIntent.action}; categories=${launchIntent.categories}"
                 )
 
-                var startRet = HackApi.startActivity(launchIntent, launchSpace)
-                MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $launchSpace")
-                var packageStartAccepted = false
-                if (startRet != START_SUCCESS && startRet != 2 && startRet != 3) {
-                    // startPackage is deprecated and only confirms that the engine accepted
-                    // the request. It does not prove that an activity was actually started.
-                    packageStartAccepted = try {
-                        HackApi.startPackage(pkg, launchSpace)
-                    } catch (fallbackError: Throwable) {
-                        MoonApplication.recordDiagnostic("Package-level launch fallback threw for $pkg: $fallbackError")
-                        false
-                    }
-                    MoonApplication.recordDiagnostic(
-                        "Package-level launch fallback returned $packageStartAccepted for $pkg in space $launchSpace; " +
-                            "original startActivity result=$startRet"
-                    )
+                // Use the documented activity launch API only. The deprecated package-level
+                // fallback can report acceptance even when no activity starts, which caused
+                // duplicate internal launch attempts and repeated error feedback.
+                val startRet = try {
+                    HackApi.startActivity(launchIntent, launchSpace)
+                } catch (launchError: Throwable) {
+                    MoonApplication.recordDiagnostic("HackApi.startActivity threw for $pkg in space $launchSpace: $launchError")
+                    Int.MIN_VALUE
                 }
-                val launchAccepted = startRet == START_SUCCESS || startRet == 2 || startRet == 3 || packageStartAccepted
+                MoonApplication.recordDiagnostic("HackApi.startActivity returned $startRet for $pkg in space $launchSpace")
+
+                val launchAccepted = startRet == START_SUCCESS || startRet == 2 || startRet == 3
                 if (launchAccepted) {
                     MoonApplication.recordDiagnostic(
-                        "Launch request accepted for $pkg (startActivity=$startRet, packageFallback=$packageStartAccepted); waiting for activity visibility"
+                        "Launch request accepted for $pkg (startActivity=$startRet); checking activity visibility once"
                     )
                     Thread {
-                        val running = waitForVirtualApp(pkg, launchSpace, 12000L)
+                        val running = waitForVirtualApp(pkg, launchSpace, 8000L)
                         MoonApplication.recordDiagnostic(
-                            "Post-launch activity check for $pkg in space $launchSpace: running=$running; " +
-                                "startActivity=$startRet; packageFallback=$packageStartAccepted"
+                            "Post-launch activity check for $pkg in space $launchSpace: running=$running; startActivity=$startRet"
                         )
-                        if (!running) {
-                            MoonApplication.recordDiagnostic(
-                                "No running activity became visible for $pkg. Automatic reinstall/relaunch was stopped to prevent repeated feedback."
-                            )
-                        }
                     }.start()
                 } else {
+                    val resultMeaning = if (startRet == -92) "START_CLASS_NOT_FOUND" else "START_FAILED"
                     val runtime = try {
                         HackApi.getRuntimeProperties().toString()
                     } catch (e: Throwable) {
                         "unavailable (${e.message})"
                     }
                     val message = "Virtual launch failed: package=$pkg space=$launchSpace result=$startRet " +
-                        "hostComponent=${hostIntent?.component}; " +
+                        "meaning=$resultMeaning; hostComponent=${hostIntent?.component}; " +
+                        "virtualTarget=${virtualTargetActivity?.name}; " +
                         "virtualActivities=${virtualActivitySummary(virtualInfo)}; runtime=$runtime"
                     Log.e(TAG, message)
                     MoonApplication.recordDiagnostic(message)
-                    // Launch errors are recorded above; do not spam toast or haptic feedback.
+                    // No automatic package-level retries, toast loops, or haptic feedback.
                 }
             }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Log.e(TAG, "Failed to open virtual app ${apkInfo.pkgName} in space $userSpace", e)
         MoonApplication.recordDiagnostic("Launch exception for ${apkInfo.pkgName} in space $userSpace: $e")
         // The exception is preserved in Crash Logs; no repeated popup feedback.
