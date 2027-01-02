@@ -28,8 +28,8 @@ ext {
     localTest = false
     isMasterPkg = true
     hackJarName = "moon.jar"
-    versionCode = 1021
-    versionName = "1.0.21"
+    versionCode = 1022
+    versionName = "1.0.22"
     masterPkg = "org.waxmoon.github64"
     assistPkg = "org.waxmoon.githu32"
 }
