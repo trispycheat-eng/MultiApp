@@ -62,7 +62,10 @@ class AppListActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val composeRoot = androidx.compose.ui.platform.LocalView.current
-            SideEffect { composeRoot.isHapticFeedbackEnabled = false }
+            SideEffect {
+                composeRoot.isHapticFeedbackEnabled = false
+                composeRoot.isSoundEffectsEnabled = false
+            }
             GithubMultiAppTheme {
                 var loading by rememberSaveable { mutableStateOf(true) }
                 val loginPrefs = remember { getSharedPreferences("multapp_auth", Context.MODE_PRIVATE) }
@@ -451,8 +454,26 @@ fun MyAppBar(onLogout: () -> Unit = {}) {
     if (panel == "logs") {
         val logFile = File(context.filesDir, "multapp-crash.log")
         val logText = remember(panel) {
-            try { if (logFile.exists()) logFile.readText().takeLast(12000) else "No crash logs recorded yet." }
-            catch (e: Exception) { "Could not read crash log: ${e.message}" }
+            try {
+                val mainLog = if (logFile.exists()) logFile.readText() else ""
+                val helperLog = try {
+                    val helperContext = context.createPackageContext(
+                        BuildConfig.ASSIST_PACKAGE,
+                        Context.CONTEXT_IGNORE_SECURITY
+                    )
+                    val helperFile = File(helperContext.filesDir, "multapp-helper-crash.log")
+                    if (helperFile.exists()) helperFile.readText() else ""
+                } catch (_: Throwable) {
+                    ""
+                }
+                val combined = buildString {
+                    if (mainLog.isNotBlank()) append("===== MAIN APP LOG =====\\n").append(mainLog)
+                    if (helperLog.isNotBlank()) append("\\n===== VIRTUAL HELPER / RUNTIME LOG =====\\n").append(helperLog)
+                }
+                if (combined.isBlank()) "No crash logs recorded yet." else combined.takeLast(16000)
+            } catch (e: Throwable) {
+                "Could not read crash logs: ${e.message}"
+            }
         }
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
